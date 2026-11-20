@@ -268,7 +268,7 @@
     <div class="auth-sub">7 jours d'essai gratuit · Aucune carte requise</div>
     <div class="trial-info-box"><span class="ti-icon" aria-hidden="true"><svg><use href="#kt-icon-calendar"/></svg></span><div class="ti-text"><strong>Essai Premium — 7 jours gratuits</strong><span class="trial-info-detail">Toutes les fonctionnalités incluses</span><div class="ti-prog"><div class="ti-fill"></div></div></div></div>
     <div class="auth-field"><label class="auth-label">Nom complet</label><input class="auth-input" id="su-name" placeholder="Nom de votre commerce"></div>
-    <div class="auth-field"><label class="auth-label">Email</label><input class="auth-input" id="su-email" type="email" placeholder="nom@exemple.com"></div>
+    <div class="auth-field"><label class="auth-label">Email</label><input class="auth-input" id="su-email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="nom@exemple.com"></div>
 
     <div class="auth-field"><label class="auth-label">Téléphone <span style="color:#ef4444">*</span></label><input class="auth-input" id="su-phone" type="tel" placeholder="+509 0000 0000" required></div>
 
@@ -285,7 +285,7 @@
     <div class="auth-logo"><svg width="40" height="40" viewBox="0 0 34 34" fill="none"><circle cx="17" cy="17" r="16" stroke="#22c55e" stroke-width="1.5" opacity=".4"/><path d="M5 17 A12 12 0 0 1 29 17" stroke="#22c55e" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="17" cy="17" r="4" fill="#22c55e"/></svg></div>
     <div class="auth-title">Bon retour !</div>
     <div class="auth-sub">Connectez-vous à votre espace Konektem</div>
-    <div class="auth-field"><label class="auth-label">Email</label><input class="auth-input" id="si-email" type="email" placeholder="nom@exemple.com"></div>
+    <div class="auth-field"><label class="auth-label">Email</label><input class="auth-input" id="si-email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="nom@exemple.com"></div>
     <div class="auth-field"><label class="auth-label">Mot de passe</label><input class="auth-input" id="si-pass" type="password" placeholder="Votre mot de passe"></div>
     <button class="auth-btn" onclick="doSignin()">Se connecter →</button>
     <div class="auth-switch">Pas encore de compte ? <a onclick="switchAuth('signup')">Créer un compte</a></div>
@@ -1060,6 +1060,37 @@ function showAuthErr(form, msg) {
 function authHeaders(token){
   return {'apikey':SUPA_KEY,'Authorization':'Bearer '+(token||SUPA_KEY),'Content-Type':'application/json'};
 }
+function isValidEmail(email){
+  if(typeof email !== 'string') return false;
+  email=email.trim();
+  if(email.length>254 || /\s/.test(email)) return false;
+  var parts=email.split('@');
+  if(parts.length!==2) return false;
+  var local=parts[0];
+  var domain=parts[1];
+  if(!local || local.length>64 || local.charAt(0)==='.' || local.charAt(local.length-1)==='.' || local.indexOf('..')!==-1) return false;
+  if(!/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(local)) return false;
+  if(!domain || domain.length>253 || domain.indexOf('.')===-1) return false;
+  var labels=domain.split('.');
+  if(labels.length<2) return false;
+  for(var i=0;i<labels.length;i++){
+    var label=labels[i];
+    if(!label || label.length>63 || !/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(label)) return false;
+  }
+  var tld=labels[labels.length-1];
+  return /^([A-Za-z]{2,63}|xn--[A-Za-z0-9-]{2,59})$/.test(tld);
+}
+function signupErrorMessage(err){
+  var message=err&&err.message ? String(err.message) : '';
+  var lower=message.toLowerCase();
+  if(lower.indexOf('invalid format')!==-1 || lower.indexOf('invalid email')!==-1 || lower.indexOf('email_address_invalid')!==-1){
+    return 'Adresse email invalide. Vérifiez l’orthographe et utilisez un format comme nom@exemple.com.';
+  }
+  if(lower.indexOf('already been registered')!==-1 || lower.indexOf('already registered')!==-1 || lower.indexOf('user already exists')!==-1){
+    return 'Un compte existe déjà avec cet email. Utilisez « Se connecter ».';
+  }
+  return message||'Erreur de création.';
+}
 function redirectToAppWithSession(session){
   if(!session||!session.access_token){window.location.replace('app.html');return;}
   try{
@@ -1078,7 +1109,7 @@ function doSignup(){
   var pass=document.getElementById('su-pass').value;
   if(!name||!email||!phone||!pass){showAuthErr('signup','Veuillez remplir tous les champs.');return;}
   if(pass.length<6){showAuthErr('signup','Mot de passe : 6 caractères minimum.');return;}
-  if(!email.includes('@')||!email.includes('.')){showAuthErr('signup','Adresse email invalide.');return;}
+  if(!isValidEmail(email)){showAuthErr('signup','Adresse email invalide. Vérifiez l’orthographe et utilisez un format comme nom@exemple.com.');return;}
   var btn=document.querySelector('#screen-signup .auth-btn');
   if(btn){btn.disabled=true;btn.textContent=(LANDING_MODAL_COPY[document.documentElement.lang]||LANDING_MODAL_COPY.fr).signupBusy;}
   fetch(SUPA_URL+'/auth/v1/signup',{method:'POST',headers:authHeaders(),body:JSON.stringify({email:email,password:pass,data:{full_name:name,phone:phone}})})
@@ -1091,13 +1122,14 @@ function doSignup(){
       if(btn){btn.disabled=false;btn.textContent='Créer mon compte gratuit →';}
       showAuthErr('signup','Compte créé. Vérifiez votre email pour confirmer votre inscription, puis connectez-vous.');
     })
-    .catch(function(err){if(btn){btn.disabled=false;btn.textContent='Créer mon compte gratuit →';}showAuthErr('signup',err.message||'Erreur de création.');});
+    .catch(function(err){if(btn){btn.disabled=false;btn.textContent='Créer mon compte gratuit →';}showAuthErr('signup',signupErrorMessage(err));});
 }
 function doSignin(){
   var email=document.getElementById('si-email').value.trim().toLowerCase();
   var pass=document.getElementById('si-pass').value;
   if(!email||!pass){showAuthErr('signin','Remplissez email et mot de passe.');return;}
   if(pass.length<6){showAuthErr('signin','Mot de passe : 6 caractères minimum.');return;}
+  if(!isValidEmail(email)){showAuthErr('signin','Adresse email invalide. Vérifiez l’orthographe et utilisez un format comme nom@exemple.com.');return;}
   var btn=document.querySelector('#screen-signin .auth-btn');
   if(btn){btn.disabled=true;btn.textContent=(LANDING_MODAL_COPY[document.documentElement.lang]||LANDING_MODAL_COPY.fr).signinBusy;}
   fetch(SUPA_URL+'/auth/v1/token?grant_type=password',{method:'POST',headers:authHeaders(),body:JSON.stringify({email:email,password:pass})})
