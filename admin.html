@@ -410,6 +410,15 @@ function adminIcon(name, className){
               <div class="fg">
                 <label class="flbl">REENGAGEMENT_ADMIN_SECRET</label>
                 <input class="finp" id="campaign-secret" type="password" autocomplete="off" placeholder="Saisissez le secret Netlify">
+                <label style="display:flex;align-items:center;gap:7px;margin-top:8px;font-size:12px;color:var(--text3);">
+                  <input id="campaign-remember-secret" type="checkbox" onchange="rememberCampaignSecret()">
+                  Mémoriser ce secret sur cet appareil
+                </label>
+                <div style="font-size:11px;color:var(--text3);margin-top:4px;">Le secret sera enregistré dans le stockage local de ce navigateur. Évitez cette option sur un appareil partagé.</div>
+              </div>
+              <div class="fg">
+                <label class="flbl" for="campaign-message">Petit message personnalisé (facultatif)</label>
+                <textarea class="finp" id="campaign-message" rows="3" maxlength="500" placeholder="Ajoutez quelques mots personnels au début de l’e-mail (500 caractères maximum)."></textarea>
               </div>
               <div class="fg">
                 <label class="flbl">Adresse e-mail de test (facultatif)</label>
@@ -738,6 +747,7 @@ function initAdmin(){
   startClock();
   loadDashboard();
   loadPlansFromStorage();
+  initCampaignSecret();
   initAdminAlerts();
   // Met à jour les compteurs chaque minute.
   setInterval(function(){
@@ -906,10 +916,12 @@ function campaignRequest(dryRun){
   var secret = (document.getElementById('campaign-secret').value || '').trim();
   var testEmail = (document.getElementById('campaign-test-email').value || '').trim().toLowerCase();
   var campaignId = (document.getElementById('campaign-id').value || '').trim();
+  var message = (document.getElementById('campaign-message').value || '').trim();
   var limit = Math.min(Math.max(parseInt(document.getElementById('campaign-limit').value, 10) || 10, 1), 100);
   var result = document.getElementById('campaign-result');
   var button = document.getElementById(dryRun ? 'campaign-preview-btn' : 'campaign-send-btn');
   if(!secret){ result.textContent = 'Saisissez le secret administrateur avant de continuer.'; return; }
+  if(document.getElementById('campaign-remember-secret').checked) rememberCampaignSecret();
   if(!dryRun && !testEmail && !window.confirm('Vous allez envoyer un e-mail à '+limit+' personnes. Continuer ?')) return;
   button.disabled = true;
   result.textContent = 'Connexion à Netlify…';
@@ -920,6 +932,7 @@ function campaignRequest(dryRun){
       dryRun: dryRun,
       testEmail: testEmail,
       campaignId: campaignId || undefined,
+      message: message,
       limit: limit
     })
   }).then(function(response){
@@ -933,6 +946,9 @@ function campaignRequest(dryRun){
     } else {
       var details = (data.failed || []).map(function(item){ return item.email+': '+item.error; }).join('\n');
       result.textContent = 'Envoyés : '+data.sent.length+' | Ignorés : '+data.skipped.length+' | Échecs : '+data.failed.length+(details ? '\n\nDétails :\n'+details : '');
+      if((data.failed || []).some(function(item){ return /unrecognised IP address|authorized_ips/i.test(item.error); })){
+        result.textContent += '\n\nBrevo bloque l’IP sortante de Netlify. Vérifiez cette IP dans Brevo > Sécurité > IP autorisées : https://app.brevo.com/security/authorised_ips. N’ajoutez-la que si vous confirmez qu’elle vient bien de votre fonction Netlify. Si l’IP change, configurez une sortie IP fixe ou ajustez la restriction IP Brevo, puis relancez les échecs.';
+      }
     }
   }).catch(function(error){
     if(error.message === 'Failed to fetch'){
@@ -947,6 +963,35 @@ function campaignRequest(dryRun){
 
 function previewReengagement(){ campaignRequest(true); }
 function sendReengagement(){ campaignRequest(false); }
+
+var CAMPAIGN_SECRET_KEY = 'konektem_reengagement_admin_secret';
+
+function initCampaignSecret(){
+  try {
+    var secret = localStorage.getItem(CAMPAIGN_SECRET_KEY);
+    if(secret){
+      document.getElementById('campaign-secret').value = secret;
+      document.getElementById('campaign-remember-secret').checked = true;
+    }
+  } catch(error) {
+    document.getElementById('campaign-result').textContent = 'Impossible de lire le secret enregistré dans ce navigateur.';
+  }
+}
+
+function rememberCampaignSecret(){
+  var secretInput = document.getElementById('campaign-secret');
+  var remember = document.getElementById('campaign-remember-secret').checked;
+  try {
+    if(remember && secretInput.value.trim()){
+      localStorage.setItem(CAMPAIGN_SECRET_KEY, secretInput.value.trim());
+    } else {
+      localStorage.removeItem(CAMPAIGN_SECRET_KEY);
+      if(remember) document.getElementById('campaign-result').textContent = 'Saisissez le secret avant de le mémoriser.';
+    }
+  } catch(error) {
+    document.getElementById('campaign-result').textContent = 'Impossible d’enregistrer le secret dans le stockage local de ce navigateur.';
+  }
+}
 
 // ══════════════════════════════════════════════
 // DASHBOARD

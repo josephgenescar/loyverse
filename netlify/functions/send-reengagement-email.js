@@ -74,15 +74,20 @@ function escapeHtml(value) {
   }[character]));
 }
 
-function createEmail(user) {
+function createEmail(user, customMessage) {
   const name = escapeHtml(user.bizname || 'zanmi Konektem');
+  const personalMessage = String(customMessage || '').trim();
+  const personalHtml = personalMessage
+    ? `<p>${escapeHtml(personalMessage).replace(/\r?\n/g, '<br>')}</p>`
+    : '';
   const paymentUrl = `${siteUrl}/index.html#premium`;
   return {
     subject: 'Konektem vous invite à reprendre votre activité',
-    text: `Bonjour ${user.bizname || 'cher client'},\n\nNous vous invitons à revenir sur Konektem, votre plateforme de gestion de caisse, de stock et de ventes.\n\nAvec Konektem, vous pouvez gérer votre activité plus facilement, suivre vos produits et consulter vos rapports.\n\nPour activer Premium : 20 USD par mois ou 100 USD par an. Vous pouvez payer sur ${paymentUrl}, ou envoyer le paiement par MonCash au +50948868964 ou par Natcash au +50940683108. Après le paiement, envoyez la capture de confirmation sur WhatsApp au +50948868964.\n\nPayPal est également disponible depuis la page Premium.\n\nPour ne plus recevoir ces rappels, répondez UNSUBSCRIBE.`,
+    text: `Bonjour ${user.bizname || 'cher client'},\n\n${personalMessage ? `${personalMessage}\n\n` : ''}Nous vous invitons à revenir sur Konektem, votre plateforme de gestion de caisse, de stock et de ventes.\n\nAvec Konektem, vous pouvez gérer votre activité plus facilement, suivre vos produits et consulter vos rapports.\n\nPour activer Premium : 20 USD par mois ou 100 USD par an. Vous pouvez payer sur ${paymentUrl}, ou envoyer le paiement par MonCash au +50948868964 ou par Natcash au +50940683108. Après le paiement, envoyez la capture de confirmation sur WhatsApp au +50948868964.\n\nPayPal est également disponible depuis la page Premium.\n\nPour ne plus recevoir ces rappels, répondez UNSUBSCRIBE.`,
     html: `<div style="font-family:Arial,sans-serif;max-width:600px;color:#17251d;line-height:1.6">
       <div style="display:none;max-height:0;overflow:hidden;color:#fff">Reprenez la gestion de votre activité avec Konektem.</div>
       <h2 style="color:#15803d">Bonjour ${name} !</h2>
+      ${personalHtml}
       <p>Nous vous invitons à revenir sur <strong>Konektem</strong>, votre plateforme de gestion de caisse, de stock et de ventes.</p>
       <p>Gérez votre activité plus facilement, suivez vos produits et consultez vos rapports depuis une seule plateforme.</p>
       <p><strong>Premium :</strong> 20 USD par mois ou 100 USD par an.</p>
@@ -95,8 +100,8 @@ function createEmail(user) {
   };
 }
 
-async function sendEmail(user) {
-  const message = createEmail(user);
+async function sendEmail(user, customMessage) {
+  const message = createEmail(user, customMessage);
   if (brevoKey) {
     return requestJson('api.brevo.com', '/v3/smtp/email', 'POST', {
       'api-key': brevoKey
@@ -134,6 +139,8 @@ exports.handler = async function(event) {
   const offset = Math.max(Number(body.offset) || 0, 0);
   const selectedCampaignId = body.campaignId || defaultCampaignId;
   const testEmail = String(body.testEmail || '').trim().toLowerCase();
+  const customMessage = String(body.message || '').trim();
+  if (customMessage.length > 500) return json(400, { error: 'Le message personnalisé ne peut pas dépasser 500 caractères.' });
 
   try {
     const emailFilter = testEmail ? `&email=eq.${encodeURIComponent(testEmail)}` : '';
@@ -150,7 +157,7 @@ exports.handler = async function(event) {
       const existing = await supabaseRequest(`/rest/v1/email_campaign_sends?campaign_id=eq.${encodeURIComponent(selectedCampaignId)}&email=eq.${encodeURIComponent(email)}&select=id,status&limit=1`, 'GET');
       if (existing.some(function(row){ return row.status === 'sent'; })) { results.skipped.push(email); continue; }
       try {
-        const provider = await sendEmail(Object.assign({}, user, { email }));
+        const provider = await sendEmail(Object.assign({}, user, { email }), customMessage);
         const sendLog = {
           campaign_id: selectedCampaignId, email, status: 'sent', provider_id: provider.id || null,
           error_message: null, sent_at: new Date().toISOString()
