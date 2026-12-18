@@ -3,7 +3,7 @@
 // ════════════ STATE ════════════
 var S = {
   products:[], categories:[], sales:[], clients:[], tickets:[], cart:[],
-  connections:[], csvBuf:[], depenses:[], payroll:[], attendance:[],
+  connections:[], csvBuf:[], depenses:[], payroll:[], retraits:[], attendance:[],
   editProd:null, viewSale:null, editClient:null, editEmp:null, activeCat:'',
   employees:[], curImg:'', selPlanId:'mensuel', selPlanTxt:'2 500 HTG/mois',
   settings:{
@@ -11,7 +11,8 @@ var S = {
     language:'fr',
     tax:0, receiptmsg:'Merci pour votre confiance !',
     showReceipt:true, onboardingDone:false,
-    plan:'trial', trialStart:null
+    plan:'trial', trialStart:null,
+    minNetMargin:20, maxOwnerWithdrawalPct:30
   }
 };
 
@@ -303,6 +304,9 @@ function load(){
   if(!S.achats)       S.achats=[];
   if(!S.depenses)     S.depenses=[];
   if(!S.payroll)      S.payroll=[];
+  if(!S.retraits)     S.retraits=[];
+  if(!S.settings.hasOwnProperty('minNetMargin')) S.settings.minNetMargin=20;
+  if(!S.settings.hasOwnProperty('maxOwnerWithdrawalPct')) S.settings.maxOwnerWithdrawalPct=30;
   if(!S.settings.hasOwnProperty('askLogin')) S.settings.askLogin=false;
   if(!S.settings.hasOwnProperty('askLoginAlways')) S.settings.askLoginAlways=false;
 }
@@ -355,20 +359,18 @@ function showExpiredWall(){
   var btn = document.createElement('button');
   btn.id = 'expired-pay-btn';
   btn.style.cssText = 'width:100%;padding:15px;border:none;border-radius:10px;background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;font-family:sans-serif;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:10px;';
-  btn.textContent = '⭐ Passer Premium — Payer via MonCash';
+  btn.textContent = '⭐ Passer Premium — Peye via 4Poch';
   btn.onclick = function(e){
     e.stopPropagation();
     wall.style.display = 'none';
-    showManualPayModal('mensuel', PRIX_MENSUEL, 'HTG/mois', function(){
-      // Callback si kliyan fèmen modal san peye — remete mur la
-      wall.style.display = 'flex';
-    });
+    S.selPlanId = 'mensuel';
+    do4Poch();
   };
 
   // Note peman
   var note = document.createElement('div');
   note.style.cssText = 'font-size:12px;color:rgba(255,255,255,.3);margin-top:4px;';
-  note.textContent = '📱 MonCash · Envoyez et recevez votre code activation';
+  note.textContent = '💳 Peman sekirize atravè 4Poch Gateway';
 
   inner.appendChild(h);
   inner.appendChild(btn);
@@ -430,7 +432,8 @@ function showPremium(){ document.getElementById('premMov').classList.add('show')
 function selPlan(el,id,txt){
   document.querySelectorAll('.pm-plan').forEach(function(p){p.classList.remove('sel');});
   el.classList.add('sel'); S.selPlanId=id; S.selPlanTxt=txt;
-  document.getElementById('pm-btn').textContent='Activer Premium — '+txt+' →';
+  var fourPochBtn=document.getElementById('4poch-btn');
+  if(fourPochBtn && !fourPochBtn.disabled) fourPochBtn.textContent='4POCH · Peye '+txt+' ak 4Poch';
 }
 
 // ════════════════════════════════════════
@@ -458,6 +461,32 @@ function requireAuthSession(){
 }
 function appAuthHeaders(){
   return {'apikey':SUPA_KEY_APP,'Authorization':'Bearer '+(AUTH_ACCESS_TOKEN||SUPA_KEY_APP),'Content-Type':'application/json'};
+}
+
+function do4Poch(){
+  var plan = S.selPlanId || 'mensuel';
+  var email = getCurrentUserEmail();
+  var btn = document.getElementById('4poch-btn');
+  if(!email){ notif('Konekte ak yon email anvan ou peye ak 4Poch.', 'err'); return; }
+  if(btn){ btn.disabled = true; btn.textContent = '⏳ Koneksyon 4Poch...'; }
+  fetch('/.netlify/functions/4poch-payment', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({email: email, plan: plan, site: 'Konektem'})
+  }).then(function(r){
+    return r.text().then(function(text){
+      var data = null;
+      try{ data = text ? JSON.parse(text) : null; }catch(e){}
+      if(!r.ok) throw new Error(data && data.error || '4Poch pa disponib.');
+      return data;
+    });
+  }).then(function(data){
+    if(data.success && data.redirectUrl){ window.location.href = data.redirectUrl; return; }
+    throw new Error(data.error || '4Poch pa disponib.');
+  }).catch(function(err){
+    if(btn){ btn.disabled = false; btn.textContent = '4POCH Peye ak 4Poch'; }
+    notif(err.message || '4Poch pa disponib.', 'err');
+  });
 }
 
 function doPayPal(){
@@ -488,55 +517,7 @@ function doPayPal(){
 }
 
 function doPremium(){
-  var plan = S.selPlanId || 'mensuel';
-  var prix = plan === 'annuel' ? PRIX_ANNUEL : PRIX_MENSUEL;
-  var unite= plan === 'annuel' ? 'USD/an' : 'USD/mois';
-
-  // ── Jwenn email kliyan ──
-  var userEmail = getCurrentUserEmail();
-
-  // Mete bouton nan loading state (san fèmen modal)
-  var pmBtn = document.getElementById('pm-btn');
-  if(pmBtn){
-    pmBtn.disabled = true;
-    pmBtn.textContent = '⏳ Connexion MonCash...';
-    pmBtn.style.opacity = '0.7';
-  }
-
-  if(userEmail){
-    // Rele Netlify Function MonCash
-    fetch('/.netlify/functions/moncash-payment', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ email: userEmail, plan: plan, amount: prix })
-    })
-    .then(function(r){ return r.json(); })
-    .then(function(data){
-      if(data.success && data.redirectUrl){
-        // Siksè — fèmen modal epi redirijé
-        if(pmBtn){ pmBtn.textContent = '✅ Redirection...'; }
-        closeMov('premMov');
-        setTimeout(function(){ window.location.href = data.redirectUrl; }, 300);
-      } else {
-        // API echwe — reset bouton epi ouvri modal manuel
-        resetPmBtn(plan, prix);
-        closeMov('premMov');
-        notif('MonCash pa disponib — itilize peman manuel', 'err');
-        setTimeout(function(){ showManualPayModal(plan, prix, unite); }, 400);
-      }
-    })
-    .catch(function(){
-      // Pa gen Netlify Function (dev lokal oswa kle manke) — modal manuel
-      resetPmBtn(plan, prix);
-      closeMov('premMov');
-      showManualPayModal(plan, prix, unite);
-    });
-    return;
-  }
-
-  // Pa gen email — ale dirèkteman nan modal manuel
-  closeMov('premMov');
-  showManualPayModal(plan, prix, unite);
+  do4Poch();
 }
 
 function resetPmBtn(plan, prix){
@@ -568,6 +549,8 @@ function closePayLoading(){
 }
 
 function showManualPayModal(plan, prix, unite){
+  do4Poch();
+  return;
   setTimeout(function(){
     var old = document.getElementById('pay-step-mov');
     if(old) old.remove();
@@ -1149,6 +1132,7 @@ function pushBizDataToSupabase(email){
     achats:     JSON.stringify(S.achats || []),
     depenses:   JSON.stringify(S.depenses || []),
     payroll:    JSON.stringify(S.payroll || []),
+    retraits:   JSON.stringify(S.retraits || []),
     attendance: JSON.stringify(S.attendance || []),
     owner_password: S.settings.ownerPassword || null,
     settings: JSON.stringify({
@@ -1157,7 +1141,9 @@ function pushBizDataToSupabase(email){
       sector: S.settings.sector || '',
       currency: S.settings.currency || 'HTG',
       plan: S.settings.plan || 'trial',
-      language: S.settings.language || 'fr'
+      language: S.settings.language || 'fr',
+      minNetMargin: Number(S.settings.minNetMargin || 20),
+      maxOwnerWithdrawalPct: Number(S.settings.maxOwnerWithdrawalPct || 30)
     }),
     employees: JSON.stringify((S.employees || []).map(function(e){
       return {
@@ -1218,6 +1204,7 @@ function pullBizDataFromSupabase(email, onDone){
         var achats = JSON.parse(biz.achats || '[]');
         var depenses = JSON.parse(biz.depenses || '[]');
         var payroll = JSON.parse(biz.payroll || '[]');
+        var retraits = JSON.parse(biz.retraits || '[]');
         var attendance = JSON.parse(biz.attendance || '[]');
         var employees = JSON.parse(biz.employees || '[]');
         var settings = biz.settings ? JSON.parse(biz.settings) : {};
@@ -1229,6 +1216,7 @@ function pullBizDataFromSupabase(email, onDone){
         if(achats.length)  S.achats = achats;
         if(depenses.length) S.depenses = depenses;
         if(payroll.length)  S.payroll = payroll;
+        if(retraits.length) S.retraits = retraits;
         if(attendance.length) S.attendance = attendance;
         if(employees.length) S.employees = employees;
         if(settings.bizname) S.settings.bizname = settings.bizname;
@@ -1237,6 +1225,8 @@ function pullBizDataFromSupabase(email, onDone){
         if(settings.currency) S.settings.currency = settings.currency;
         if(settings.plan) S.settings.plan = settings.plan;
         if(settings.language) S.settings.language = settings.language;
+        if(settings.minNetMargin) S.settings.minNetMargin = Number(settings.minNetMargin);
+        if(settings.maxOwnerWithdrawalPct) S.settings.maxOwnerWithdrawalPct = Number(settings.maxOwnerWithdrawalPct);
         if(biz.owner_password) S.settings.ownerPassword = biz.owner_password;
         S.settings.lastBizSync = biz.updated_at;
         save();
@@ -1427,18 +1417,18 @@ function showRenewalWall(plan){
 
   var btn = document.createElement('button');
   btn.style.cssText = 'width:100%;padding:14px;border:none;border-radius:10px;background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;font-weight:800;font-size:15px;cursor:pointer;';
-  btn.textContent = '🔄 Renouvle Premium — Payer via MonCash';
+  btn.textContent = '🔄 Renouvle Premium — Peye via 4Poch';
   btn.onclick = function(e){
     e.stopPropagation();
     wall.style.display = 'none';
     document.body.style.overflow = '';
     S.selPlanId = plan;
-    showManualPayModal(plan, plan==='annuel'?PRIX_ANNUEL:PRIX_MENSUEL, plan==='annuel'?'HTG/an':'HTG/mois');
+    do4Poch();
   };
 
   var note = document.createElement('div');
   note.style.cssText = 'font-size:11px;color:rgba(255,255,255,.25);margin-top:10px;';
-  note.textContent = '📱 MonCash · Envoyez le paiement et recevez votre code';
+  note.textContent = '🔒 Peman san WhatsApp sou 4Poch Gateway';
 
   inner.appendChild(h);
   inner.appendChild(btn);
@@ -3503,11 +3493,21 @@ function renderFinance(){
   var sales=financeSales(period);
   var expenses=(S.depenses||[]).filter(function(e){return financeDateInPeriod(e.date,period);});
   var payroll=(S.payroll||[]).filter(function(p){return financeDateInPeriod(p.date,period);});
+  var withdrawals=(S.retraits||[]).filter(function(r){return financeDateInPeriod(r.date,period);});
   var revenue=sales.reduce(function(t,s){return t+s.total;},0);
   var cost=sales.reduce(function(t,s){return t+s.items.reduce(function(n,i){return n+i.qty*(i.cost||0);},0);},0);
   var expenseTotal=expenses.reduce(function(t,e){return t+Number(e.amount||0);},0);
   var payrollTotal=payroll.reduce(function(t,p){return t+Number(p.amount||0);},0);
+  var withdrawalTotal=withdrawals.reduce(function(t,r){return t+Number(r.amount||0);},0);
   var gross=revenue-cost, net=gross-expenseTotal-payrollTotal;
+  var grossMargin=revenue?(gross/revenue)*100:0;
+  var netMargin=revenue?(net/revenue)*100:0;
+  var minNetMargin=Number(S.settings.minNetMargin||20);
+  var maxWithdrawalPct=Number(S.settings.maxOwnerWithdrawalPct||30);
+  var withdrawnFromNet=withdrawalTotal;
+  var protectedNet=Math.max(0,net*minNetMargin/100);
+  var safeWithdrawal=Math.max(0,Math.min(net*maxWithdrawalPct/100, net-protectedNet-withdrawnFromNet));
+  var maxWithdrawal=Math.max(0,net*maxWithdrawalPct/100);
   var dateEl=document.getElementById('finance-date');
   if(dateEl) dateEl.textContent=new Date().toLocaleDateString(S.settings.language==='en'?'en-US':S.settings.language==='es'?'es-ES':'fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
   var kpi=document.getElementById('finance-kpis');
@@ -3527,8 +3527,40 @@ function renderFinance(){
     +'<div class="trow main"><span>'+l('netProfit')+'</span><strong style="color:'+(net>=0?'#16a34a':'#ef4444')+'">'+fmt(net)+'</strong></div></div>';
   renderFinanceList('finance-expenses',expenses,'expense');
   renderFinanceList('finance-payroll',payroll,'payroll');
+  renderOwnerWithdrawals(withdrawals);
+  var minMarginInput=document.getElementById('finance-min-margin');
+  var maxWithdrawalInput=document.getElementById('finance-max-withdrawal');
+  if(minMarginInput) minMarginInput.value=minNetMargin;
+  if(maxWithdrawalInput) maxWithdrawalInput.value=maxWithdrawalPct;
   var insights=document.getElementById('finance-insights');
-  if(insights){var margin=Math.round((gross/revenue)*100);insights.innerHTML=net<0?l('negative'):(revenue?l('positive').replace('{margin}',margin):l('empty'));}
+  if(insights){
+    var alerts=[];
+    if(!revenue){
+      alerts.push('ℹ️ '+l('empty'));
+    } else if(net<0){
+      alerts.push('🚨 <strong>Période en perte.</strong> Les dépenses ont dépassé le bénéfice brut. Protégez la trésorerie avant tout retrait.');
+    } else {
+      alerts.push('✅ <strong>Activité rentable.</strong> Marge brute '+grossMargin.toFixed(1)+' % · marge nette '+netMargin.toFixed(1)+' %.');
+      if(netMargin<minNetMargin){
+        alerts.push('⚠️ La marge nette est sous votre seuil de sécurité de '+minNetMargin+' %. Réduisez les dépenses ou ajustez les prix.');
+      }
+      if(withdrawalTotal>maxWithdrawal){
+        alerts.push('🚨 Retraits au-dessus de la limite recommandée. Vous pouvez retirer au maximum '+fmt(maxWithdrawal)+' pour garder '+minNetMargin+' % comme réserve.');
+      } else if(withdrawalTotal>0){
+        alerts.push('🛡️ Retraits surveillés: '+fmt(withdrawalTotal)+' sur '+fmt(maxWithdrawal)+' autorisés selon votre règle.');
+      }
+      alerts.push('💡 Montant sécurisé à retirer cette période: <strong>'+fmt(safeWithdrawal)+'</strong>.');
+    }
+    var lowMarginItems=(S.products||[]).map(function(p){
+      var price=Number(p.price||0), cost=Number(p.cost||0);
+      var margin=price?(price-cost)/price*100:null;
+      return {name:p.name,margin:margin};
+    }).filter(function(p){return p.margin!==null&&p.margin<minNetMargin;}).sort(function(a,b){return a.margin-b.margin;}).slice(0,3);
+    if(lowMarginItems.length){
+      alerts.push('📦 Prix à réviser: '+lowMarginItems.map(function(p){return p.name+' ('+p.margin.toFixed(1)+' %)';}).join(', ')+'.');
+    }
+    insights.innerHTML=alerts.join('<br><br>');
+  }
 }
 
 function renderFinanceList(id,list,type){
@@ -3539,6 +3571,63 @@ function renderFinanceList(id,list,type){
     var sub=type==='expense'?(item.category||financeText('operation')):new Date(item.date).toLocaleDateString(S.settings.language==='en'?'en-US':S.settings.language==='es'?'es-ES':'fr-FR');
     return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);"><div style="flex:1"><strong style="font-size:12px">'+label+'</strong><div style="font-size:10px;color:var(--text3)">'+sub+'</div></div><strong style="font-size:12px;color:'+(type==='expense'?'#f97316':'#8b5cf6')+'">− '+fmt(item.amount)+'</strong></div>';
   }).join('');
+}
+
+function renderOwnerWithdrawals(list){
+  var el=document.getElementById('finance-withdrawals');
+  if(!el)return;
+  if(!list.length){
+    el.innerHTML='<div style="color:var(--text3);font-size:12px;padding:14px 0;text-align:center">Aucun retrait enregistré</div>';
+    return;
+  }
+  el.innerHTML=list.slice().sort(function(a,b){return new Date(b.date)-new Date(a.date);}).slice(0,6).map(function(item){
+    return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);">'
+      +'<div style="flex:1"><strong style="font-size:12px">'+(item.description||'Retrait propriétaire')+'</strong><div style="font-size:10px;color:var(--text3)">'+new Date(item.date).toLocaleDateString('fr-FR')+'</div></div>'
+      +'<strong style="font-size:12px;color:#eab308">− '+fmt(item.amount)+'</strong></div>';
+  }).join('');
+}
+
+function saveFinanceGuardrails(){
+  var minInput=document.getElementById('finance-min-margin');
+  var maxInput=document.getElementById('finance-max-withdrawal');
+  var minMargin=Math.max(0,Math.min(100,Number(minInput&&minInput.value||20)));
+  var maxWithdrawal=Math.max(0,Math.min(100,Number(maxInput&&maxInput.value||30)));
+  S.settings.minNetMargin=minMargin;
+  S.settings.maxOwnerWithdrawalPct=maxWithdrawal;
+  save();
+  renderFinance();
+  if(isPremium()) pushBizDataToSupabase(getCurrentUserEmail());
+  notif('🛡️ Règles financières mises à jour','ok');
+}
+
+function openOwnerWithdrawalForm(){
+  openFinanceModal('Retrait du propriétaire','<div class="fg"><label class="flbl">Description *</label><input class="finp" id="fw-desc" placeholder="Ex: Retrait personnel"></div><div class="fg"><label class="flbl">Montant *</label><input class="finp" id="fw-amount" type="number" min="1" placeholder="0"></div>',function(){
+    var desc=document.getElementById('fw-desc').value.trim();
+    var amount=Number(document.getElementById('fw-amount').value);
+    if(!desc||amount<=0){notif('Description et montant obligatoires','err');return false;}
+    var period='month';
+    var sales=financeSales(period);
+    var revenue=sales.reduce(function(t,s){return t+s.total;},0);
+    var cost=sales.reduce(function(t,s){return t+s.items.reduce(function(n,i){return n+i.qty*(i.cost||0);},0);},0);
+    var expenseTotal=(S.depenses||[]).filter(function(e){return financeDateInPeriod(e.date,period);}).reduce(function(t,e){return t+Number(e.amount||0);},0);
+    var payrollTotal=(S.payroll||[]).filter(function(p){return financeDateInPeriod(p.date,period);}).reduce(function(t,p){return t+Number(p.amount||0);},0);
+    var net=revenue-cost-expenseTotal-payrollTotal;
+    var withdrawn=(S.retraits||[]).filter(function(r){return financeDateInPeriod(r.date,period);}).reduce(function(t,r){return t+Number(r.amount||0);},0);
+    var maxPct=Number(S.settings.maxOwnerWithdrawalPct||30);
+    var minPct=Number(S.settings.minNetMargin||20);
+    var allowed=Math.max(0,Math.min(net*maxPct/100,net*(1-minPct/100)-withdrawn));
+    if(amount>allowed){
+      var proceed=confirm('⚠️ Ce retrait dépasse la limite recommandée pour protéger le bénéfice net. Limite actuelle: '+fmt(allowed)+'. Enregistrer quand même le retrait ?');
+      if(!proceed)return false;
+    }
+    if(!S.retraits)S.retraits=[];
+    S.retraits.unshift({id:uid(),date:new Date().toISOString(),description:desc,amount:amount});
+    save();
+    renderFinance();
+    if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());
+    notif('🏦 Retrait enregistré','ok');
+    return true;
+  });
 }
 
 function openFinanceModal(title,html,onSave){

@@ -71,7 +71,7 @@ function showDetail(orderId, plan, amount){
     '<div class="detail-row"><span>Nimewo kòmand</span><span>' + orderId + '</span></div>',
     '<div class="detail-row"><span>Plan</span><span>' + (plan === 'annuel' ? 'Annuel' : 'Mensuel') + '</span></div>',
     amount ? '<div class="detail-row"><span>Montan</span><span>$' + Number(amount).toLocaleString('en-US') + ' USD</span></div>' : '',
-    '<div class="detail-row"><span>Méthode</span><span>' + (provider === 'paypal' ? 'PayPal' : 'MonCash') + '</span></div>',
+    '<div class="detail-row"><span>Méthode</span><span>' + (provider === 'paypal' ? 'PayPal' : (provider === '4poch' ? '4Poch' : 'MonCash')) + '</span></div>',
     '<div class="detail-row"><span>Date</span><span>' + new Date().toLocaleDateString('fr-FR') + '</span></div>',
   ].join('');
 }
@@ -85,7 +85,7 @@ async function verifyPayment(){
   }
 
   try {
-    var functionName = provider === 'paypal' ? 'paypal-payment' : 'moncash-payment';
+    var functionName = provider === 'paypal' ? 'paypal-payment' : (provider === '4poch' ? '4poch-payment' : 'moncash-payment');
     var action = provider === 'paypal' ? 'capture' : 'verify';
     var resp = await fetch('/.netlify/functions/' + functionName + '?action=' + action, {
       method: 'POST',

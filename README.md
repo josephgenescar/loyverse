@@ -43,6 +43,47 @@ Anvan ou itilize sync cloud pou depans, achats, fournisseurs ak pewòl, kouri mi
 
 Konektem kounye a bay kontwòl revni, depans operasyonèl, coût machandiz, pwofi ak peman salè. Li pa ranplase yon sistèm kontablite legal doub-antre: balans, journal debit/kredi, taks legal, fich salè ak audit trail dwe ajoute anvan itilizasyon kòm kontablite ofisyèl.
 
+## Test 4Poch Gateway nan Netlify Dev
+
+1. Enstale Netlify CLI epi lanse dev lokal la:
+
+```powershell
+npm install -g netlify-cli
+cd "C:\Users\PC\Downloads\abc konektem"
+netlify dev
+```
+
+2. Kopye `.env.example` nan `.env`, epi ranplase sèlman valè kle 4Poch sandbox yo:
+
+```text
+FPOCH_API_KEY=test_gw_...
+FPOCH_SECRET_KEY=test_sk_...
+FPOCH_MODE=sandbox
+SITE_URL=http://localhost:8888
+```
+
+3. Louvri `http://localhost:8888/app.html`. Test 4Poch ap kreye peman sandbox sèlman si `FPOCH_API_KEY` ak `FPOCH_SECRET_KEY` kòmanse ak `test_gw_` ak `test_sk_`.
+
+4. Test API dirèkteman avèk PowerShell:
+
+```powershell
+$body = @{
+  email = "test@example.com"
+  plan = "mensuel"
+  site = "4POCH"
+} | ConvertTo-Json
+
+Invoke-RestMethod `
+  -Uri "http://localhost:8888/.netlify/functions/4poch-payment?action=create" `
+  -Method POST `
+  -ContentType "application/json" `
+  -Body $body
+```
+
+Repons la dwe retounen `checkout_url` ak `orderId`.
+
+Webhook la se `http://localhost:8888/webhook/4poch`. Dashboard 4Poch pa ka voye webhook nan localhost dirèkteman; itilize yon tunnel public pandan dev oswa teste webhook `4Poch → Test Webhook` sou yon URL deploy Netlify.
+
 ## QR MonCash et NatCash des commerçants
 
 Exécutez `supabase-payment-methods.sql` dans le SQL Editor Supabase avant le déploiement. Cette migration crée `payment_methods`, les politiques RLS par utilisateur, le bucket privé `merchant-payment-qr` et les champs de confirmation des ventes cloud.

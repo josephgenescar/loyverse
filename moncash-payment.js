@@ -199,7 +199,10 @@ exports.handler = async function(event){
       var userEmail = body.email    || '';
       var plan      = body.plan === 'annuel' ? 'annuel' : 'mensuel';
       var amount    = plan === 'annuel' ? 100 : 20;
-      var orderId   = 'KNK-' + Date.now() + '-' + Math.random().toString(36).slice(2,6).toUpperCase();
+      var rawSource = body.site || body.source || 'Konektem';
+      var source    = String(rawSource).replace(/[^a-z0-9_-]/gi, '').slice(0, 12).toUpperCase();
+      if(!source) source = 'KONEKTEM';
+      var orderId   = source + '-KNK-' + Date.now() + '-' + Math.random().toString(36).slice(2,6).toUpperCase();
       var siteUrl   = process.env.SITE_URL || 'https://konektem.netlify.app';
       var returnUrl = siteUrl + '/payment-return.html?order=' + orderId + '&email=' + encodeURIComponent(userEmail) + '&plan=' + plan;
 
@@ -240,7 +243,8 @@ exports.handler = async function(event){
           success:      true,
           redirectUrl:  redirectUrl,
           orderId:      orderId,
-          paymentToken: paymentToken
+          paymentToken: paymentToken,
+          site:         source
         })
       };
     }

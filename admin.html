@@ -291,7 +291,7 @@ function adminIcon(name, className){
             <div class="table-wrap">
               <table class="data-table" id="payments-table" style="display:none;">
                 <thead><tr>
-                  <th>Email</th><th>Montant</th><th>Plan</th>
+                    <th>Email</th><th>Site</th><th>Montant</th><th>Plan</th>
                   <th>Méthode</th><th>Statut</th><th>Date</th><th>Actions</th>
                 </tr></thead>
                 <tbody id="payments-body"></tbody>
@@ -1144,11 +1144,12 @@ function renderDashPayments(){
     var ico = adminIcon(p.status==='confirmed'?'check':p.status==='pending'?'clock':'alert');
     var col = p.status==='confirmed' ? 'var(--accent)' : p.status==='pending' ? 'var(--amber)' : 'var(--red)';
     var duplicate = isDuplicatePayment(p);
+    var paymentSite = paymentSource(p);
     return '<div class="log-row">' +
       '<div class="log-ico '+(p.status==='confirmed'?'green':p.status==='pending'?'amber':'red')+'">'+ico+'</div>' +
       '<div class="log-body">' +
         '<div class="log-title">'+safeStr(p.user_email||'—')+'</div>' +
-        '<div class="log-meta">'+(p.amount||0).toLocaleString('fr-HT')+' HTG · '+safeStr(p.method||'')+'</div>' +
+        '<div class="log-meta">'+(p.amount||0).toLocaleString('fr-HT')+' HTG · '+safeStr(p.method||'')+' · '+safeStr(paymentSite)+'</div>' +
       '</div>' +
       '<div style="text-align:right;"><div style="font-size:12px;font-weight:700;color:'+col+'">'+fmtDate(p.created_at)+'</div>'+
       (duplicate ? '<button class="act-btn red" style="margin-top:5px;" onclick="deletePayment(\''+safeStr(p.id)+'\')">'+adminIcon('trash')+' Doublon</button>' : '')+'</div></div>';
@@ -1157,6 +1158,15 @@ function renderDashPayments(){
 
 function paymentDuplicateKey(payment){
   return [String(payment.user_email || '').trim().toLowerCase(), Number(payment.amount || 0), String(payment.plan || '').toLowerCase(), String(payment.method || '').trim().toLowerCase()].join('|');
+}
+
+function paymentSource(payment){
+  var explicit = String(payment.site_source || payment.source || '').trim();
+  if(explicit) return explicit;
+  var orderId = String(payment.order_id || '');
+  var parts = orderId.split('-');
+  if(parts.length > 1 && parts[1] === 'KNK') return parts[0] || 'Konektem';
+  return 'Konektem';
 }
 
 function isDuplicatePayment(payment){
@@ -1593,7 +1603,7 @@ function renderPayments(pays){
   tbl.style.display='table';
   var tbody = document.getElementById('payments-body');
   if(!pays.length){
-    tbody.innerHTML = '<tr><td colspan="7"><div class="empty"><div class="empty-ico">'+adminIcon('card')+'</div><div class="empty-txt">Aucun paiement</div></div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8"><div class="empty"><div class="empty-ico">'+adminIcon('card')+'</div><div class="empty-txt">Aucun paiement</div></div></td></tr>';
     return;
   }
   tbody.innerHTML = pays.map(function(p){
@@ -1605,8 +1615,10 @@ function renderPayments(pays){
       actions = '<span style="color:var(--text3);font-size:12px">'+statusBadge(p.status)+'</span>';
     }
     if(isDuplicatePayment(p)) actions += '<button class="act-btn red" onclick="deletePayment(\''+safeStr(p.id)+'\')">'+adminIcon('trash')+' Doublon</button>';
+    var paymentSite = paymentSource(p);
     return '<tr>' +
       '<td><div style="font-weight:600">'+safeStr(p.user_email||'—')+'</div></td>' +
+      '<td><span class="status-badge">'+safeStr(paymentSite)+'</span></td>' +
       '<td>'+planBadge(p.plan||'mensuel')+'</td>' +
       '<td style="font-weight:700;color:var(--accent)">'+((p.amount||0).toLocaleString('fr-HT'))+' HTG</td>' +
       '<td>'+safeStr(p.method||'—')+'</td>' +

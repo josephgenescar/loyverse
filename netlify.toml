@@ -17,6 +17,12 @@
   to = "/payment-return.html"
   status = 200
 
+# 4Poch webhook
+[[redirects]]
+  from = "/webhook/4poch"
+  to = "/.netlify/functions/4poch-webhook"
+  status = 200
+
 [[headers]]
   for = "/*"
   [headers.values]

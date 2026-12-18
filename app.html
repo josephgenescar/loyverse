@@ -578,6 +578,14 @@
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><div class="sec-t" style="margin:0"><svg aria-hidden="true"><use href="#kt-icon-users"/></svg><span data-finance-i18n="payroll">Paie</span></div><button class="btn-g" onclick="openPayrollForm()" data-finance-i18n="paySalary">+ Payer un salaire</button></div>
               <div id="finance-payroll"></div>
             </div>
+            <div class="chart-card" style="margin:0;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><div class="sec-t" style="margin:0">🏦 <span>Retraits du propriétaire</span></div><button class="btn-g" onclick="openOwnerWithdrawalForm()">+ Retirer</button></div>
+              <div id="finance-withdrawals"></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
+                <div class="fg" style="margin:0"><label class="flbl">Marge nette minimale %</label><input class="finp" id="finance-min-margin" type="number" min="0" max="100" onchange="saveFinanceGuardrails()"></div>
+                <div class="fg" style="margin:0"><label class="flbl">Retrait max du bénéfice %</label><input class="finp" id="finance-max-withdrawal" type="number" min="0" max="100" onchange="saveFinanceGuardrails()"></div>
+              </div>
+            </div>
           </div>
           <div class="chart-card" style="margin-top:13px;">
             <div class="sec-t" style="margin:0 0 9px"><svg aria-hidden="true"><use href="#kt-icon-chart"/></svg><span data-finance-i18n="insights">Indicateurs de décision</span></div>
@@ -697,9 +705,8 @@
       <div class="pm-feat"><span class="pm-ck">✓</span> Photos produits illimitées</div>
       <div class="pm-feat"><span class="pm-ck">✓</span> Support prioritaire WhatsApp</div>
     </div>
-    <div class="pm-note">📱 Paiement : <strong style="color:#fbbf24">MonCash</strong> oswa <strong style="color:#60a5fa">PayPal</strong></div>
-    <button class="pm-btn" id="pm-btn" onclick="doPremium()">Activer Premium — 20 USD/mois →</button>
-    <button class="pm-btn" id="paypal-btn" onclick="doPayPal()" style="margin-top:8px;background:#0070ba;">🅿️ Peye ak PayPal</button>
+    <div class="pm-note">💳 Peman sekirize atravè <strong style="color:#a78bfa">4Poch Gateway</strong></div>
+    <button class="pm-btn" id="4poch-btn" onclick="do4Poch()" style="background:#6d28d9;">4POCH · Peye ak 4Poch / MonCash / USDT</button>
   </div>
 </div>
 
