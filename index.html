@@ -288,8 +288,8 @@
     <div class="auth-field"><label class="auth-label">Email</label><input class="auth-input" id="si-email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="nom@exemple.com"></div>
     <div class="auth-field"><label class="auth-label">Mot de passe</label><input class="auth-input" id="si-pass" type="password" placeholder="Votre mot de passe"></div>
     <button class="auth-btn" onclick="doSignin()">Se connecter →</button>
-    <div class="auth-switch"><a onclick="sendPasswordReset()">Mot de passe oublié ?</a></div>
-    <div class="auth-switch">Pas encore de compte ? <a onclick="switchAuth('signup')">Créer un compte</a></div>
+    <div class="auth-switch" id="signin-reset-switch"><a onclick="sendPasswordReset()">Mot de passe oublié ?</a></div>
+    <div class="auth-switch" id="signin-signup-switch">Pas encore de compte ? <a onclick="switchAuth('signup')">Créer un compte</a></div>
   </div>
 </div>
 
@@ -413,7 +413,10 @@ function applyLandingExtendedLanguage(lang){
   var signinBtn=document.querySelector('#screen-signin .auth-btn');if(signinBtn)signinBtn.textContent=p.signinCta;
   var previewBtn=document.querySelector('#screen-preview .auth-btn');if(previewBtn)previewBtn.textContent=p.previewStart;
   var signupSwitch=document.querySelector('#screen-signup .auth-switch');if(signupSwitch) signupSwitch.innerHTML = p.signupPrompt + ' <a onclick="switchAuth(\'signin\')">' + p.signupLink + '</a>';
-  var signinSwitch=document.querySelector('#screen-signin .auth-switch');if(signinSwitch) signinSwitch.innerHTML = p.signinPrompt + ' <a onclick="switchAuth(\'signup\')">' + p.signinLink + '</a>';
+  var signinResetSwitch=document.getElementById('signin-reset-switch');
+  var signinSignupSwitch=document.getElementById('signin-signup-switch');
+  if(signinResetSwitch) signinResetSwitch.innerHTML = '<a onclick="sendPasswordReset()">' + (lang==='en'?'Forgot password?':lang==='es'?'¿Olvidaste tu contraseña?':'Mot de passe oublié ?') + '</a>';
+  if(signinSignupSwitch) signinSignupSwitch.innerHTML = p.signinPrompt + ' <a onclick="switchAuth(\'signup\')">' + p.signinLink + '</a>';
   var deviceLegend=document.querySelectorAll('.hero-device-legend div');
   if(deviceLegend.length >= 3){deviceLegend[0].childNodes[deviceLegend[0].childNodes.length-1].nodeValue = ' ' + p.quickSale; deviceLegend[1].childNodes[deviceLegend[1].childNodes.length-1].nodeValue = ' ' + p.scanBarcode; deviceLegend[2].childNodes[deviceLegend[2].childNodes.length-1].nodeValue = ' ' + p.contactless;}
   var pass=document.getElementById('su-pass');if(pass)pass.placeholder=p.passwordMin;
@@ -1171,18 +1174,51 @@ function sendPasswordReset(){
 }
 var RECOVERY_SESSION=null;
 function handleAuthCallback(){
-  var params=new URLSearchParams(window.location.hash.replace(/^#/,''));
+  var hashParams=new URLSearchParams(window.location.hash.replace(/^#/,''));
+  var queryParams=new URLSearchParams(window.location.search);
+  var params=hashParams.has('access_token')?hashParams:queryParams;
   var accessToken=params.get('access_token');
   var refreshToken=params.get('refresh_token')||'';
+  var authError=params.get('error_description')||queryParams.get('error_description');
+  if(authError){
+    showAuthErr('signin',authError);
+    return;
+  }
+
+  var tokenHash=params.get('token_hash');
+  var inviteType=params.get('type')||queryParams.get('type');
+  if(tokenHash){
+    fetch(SUPA_URL+'/auth/v1/verify',{
+      method:'POST',
+      headers:authHeaders(),
+      body:JSON.stringify({type:inviteType==='recovery'?'recovery':'invite',token_hash:tokenHash})
+    }).then(function(response){
+      return response.json().then(function(data){
+        if(!response.ok) throw new Error(data.error_description||data.msg||'Le lien est invalide ou expiré.');
+        completeAuthCallback(data,inviteType);
+      });
+    }).catch(function(error){showAuthErr('signin',error.message);});
+    return;
+  }
+
+  if(!accessToken) return;
+  completeAuthCallback({
+    access_token:accessToken,
+    refresh_token:refreshToken
+  },params.get('type'));
+}
+function completeAuthCallback(session,callbackType){
+  var accessToken=session&&session.access_token;
   if(!accessToken) return;
   var payload=null;
   try{payload=JSON.parse(atob(accessToken.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));}catch(error){}
   RECOVERY_SESSION={
-    access_token:accessToken,refresh_token:refreshToken,
-    user:{id:payload&&payload.sub,email:payload&&payload.email,
+    access_token:accessToken,
+    refresh_token:(session&&session.refresh_token)||'',
+    user:(session&&session.user)||{id:payload&&payload.sub,email:payload&&payload.email,
       user_metadata:payload&&payload.user_metadata||{}}
   };
-  if(params.get('type')==='recovery'){
+  if(callbackType==='recovery'||callbackType==='invite'){
     history.replaceState({},document.title,window.location.pathname+window.location.search);
     showScreen('reset-password');
     return;

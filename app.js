@@ -3006,8 +3006,13 @@ function callTeamAdmin(payload){
     method:'POST',
     body:JSON.stringify(Object.assign({business_id:CURRENT_BIZ_ID},payload))
   }).then(function(response){
-    return response.json().then(function(data){
-      if(!response.ok) throw new Error(data.error||'La demande de gestion d’équipe a échoué.');
+    return response.text().then(function(text){
+      var data={};
+      if(text){try{data=JSON.parse(text);}catch(error){data={error:text};}}
+      if(response.status===404){
+        throw new Error('Edge Function invite-team-member n’est pas déployée. La migration Supabase doit être appliquée puis la fonction déployée.');
+      }
+      if(!response.ok) throw new Error(data.error||data.message||'La demande de gestion d’équipe a échoué.');
       return data;
     });
   });
@@ -3069,12 +3074,15 @@ function saveEmp(){
   var phone=document.getElementById('emp-tel').value.trim();
   var role=document.getElementById('emp-role').value;
   if(!name||!email||!isValidTeamEmail(email)){notif('Nom et adresse email valides obligatoires.','err');return;}
+  var button=document.querySelector('#empMov .btn-g');
+  if(button){button.disabled=true;button.textContent='⏳ Envoi en cours...';}
   callTeamAdmin({action:'invite',name:name,email:email,phone:phone||null,role:role})
     .then(function(){
       closeMov('empMov');
-      notif('✅ Invitation envoyée à '+email+'.','ok');
+      notif('✅ Invitation envoyée à '+email+'. La personne recevra un lien pour choisir son mot de passe.','ok');
       renderEmpGrid();
-    }).catch(function(error){notif('❌ '+error.message,'err');});
+    }).catch(function(error){notif('❌ '+error.message,'err');})
+    .finally(function(){if(button){button.disabled=false;button.textContent='📧 Envoyer l’invitation';}});
 }
 function isValidTeamEmail(email){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);}
 function updateTeamMember(id,changes){
@@ -4358,6 +4366,47 @@ function createBusinessInCloud(bizData, callback){
   }).catch(function(error){notif('Erreur création boutique: '+error.message,'err');});
 }
 
+function deleteBusinessInCloud(bizId){
+  if(!bizId||!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner'){
+    notif('Seul le propriétaire peut supprimer une boutique.','err');return;
+  }
+  if(!confirm('Supprimer définitivement cette boutique et toutes ses données ?')){
+    return;
+  }
+  notif('🗑️ Suppression...', 'inf');
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/rpc/delete_business',{
+    method:'POST',
+    body:JSON.stringify({p_business_id:bizId})
+  }).then(function(response){
+    return response.text().then(function(body){
+      if(!response.ok){
+        var message=body||'Suppression de la boutique impossible.';
+        try{var parsed=JSON.parse(body);message=parsed.message||parsed.error||message;}catch(error){}
+        if(response.status===404){
+          throw new Error('Fonction delete_business absente. Appliquez d’abord supabase-team-access-migration.sql dans Supabase.');
+        }
+        throw new Error(message);
+      }
+      return body;
+    });
+  }).then(function(){
+    try{localStorage.removeItem(businessCacheKey(AUTH_USER_ID,bizId));}catch(error){}
+    localStorage.removeItem('konektem_current_biz');
+    notif('✅ Boutique supprimée.','ok');
+    var mov=document.getElementById('bizSwitchMov');if(mov)mov.remove();
+    bootstrapMembership().then(function(member){
+      if(!member){
+        quitterSession();
+        return;
+      }
+      pullBizFromCloud(member.business_id,function(ok){
+        if(!ok)return;
+        renderProds();renderCatBar();renderRecu();updateTopbar();
+      });
+    }).catch(function(error){notif('❌ '+error.message,'err');});
+  }).catch(function(error){notif('❌ '+error.message,'err');});
+}
+
 // ── Chanje biznis aktif ──
 function switchBusiness(bizId, bizData){
   if(!bizId){notif('Boutique invalide.','err');return;}
@@ -4468,13 +4517,14 @@ function showBizSwitchModal(){
     // Si pa gen biznis nan cloud, ajoute aktyèl la
     if(!bizList.length){
       bizList = [{ id: S.settings.businessId, bizname: S.settings.bizname||'Ma boutique',
-                   secteur: S.settings.sector, plan: S.settings.plan||'trial' }];
+                   secteur: S.settings.sector, plan: S.settings.plan||'trial',
+                   memberRole: CURRENT_MEMBERSHIP&&CURRENT_MEMBERSHIP.role }];
     } else {
       // Ajoute biznis lokal si pa nan lis cloud
       var inList = bizList.some(function(b){ return b.id === S.settings.businessId; });
       if(!inList){
         bizList.unshift({ id: S.settings.businessId, bizname: S.settings.bizname||'Ma boutique',
-                          secteur: S.settings.sector, plan: S.settings.plan||'trial' });
+                          secteur: S.settings.sector, plan: S.settings.plan||'trial', memberRole: CURRENT_MEMBERSHIP&&CURRENT_MEMBERSHIP.role });
       }
     }
 
@@ -4521,6 +4571,19 @@ function showBizSwitchModal(){
       card.appendChild(ico);
       card.appendChild(info);
       card.appendChild(badge);
+
+      if(b.memberRole==='owner'){
+        var deleteBtn=document.createElement('button');
+        deleteBtn.type='button';
+        deleteBtn.className='abt del';
+        deleteBtn.textContent='Supprimer';
+        deleteBtn.title='Supprimer cette boutique';
+        deleteBtn.onclick=function(event){
+          event.stopPropagation();
+          deleteBusinessInCloud(b.id);
+        };
+        card.appendChild(deleteBtn);
+      }
 
       // Si pa aktif — ajoute click pou chanje
       if(!isActive){

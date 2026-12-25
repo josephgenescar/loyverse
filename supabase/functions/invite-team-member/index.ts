@@ -77,7 +77,7 @@ Deno.serve(async (request: Request) => {
       redirectTo: `${appUrl.replace(/\/$/, "")}/index.html`,
       data: { full_name: name, phone: phone },
     });
-    const invitedUser = invited.user;
+    const invitedUser = invited?.user;
     if (inviteError || !invitedUser) {
       return jsonResponse(400, { error: inviteError?.message || "Invitation could not be sent." });
     }
@@ -97,8 +97,6 @@ Deno.serve(async (request: Request) => {
       .select("id,business_id,user_id,email,name,phone,role,active")
       .single();
     if (insertError || !member) {
-      const { error: cleanupError } = await admin.auth.admin.deleteUser(invitedUser.id);
-      if (cleanupError) console.error("Invite rollback failed:", cleanupError.message);
       return jsonResponse(400, { error: insertError?.message || "Team membership could not be created." });
     }
     return jsonResponse(200, { member });

@@ -354,6 +354,67 @@ $$;
 REVOKE ALL ON FUNCTION public.create_business(text, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.create_business(text, text, text) TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.delete_business(p_business_id text)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_is_owner boolean;
+  v_table text;
+  v_column_exists boolean;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+  IF nullif(btrim(p_business_id), '') IS NULL THEN
+    RAISE EXCEPTION 'Business id is required';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.team_members
+    WHERE business_id = p_business_id
+      AND user_id = v_user_id
+      AND role = 'owner'
+      AND active = true
+  ) INTO v_is_owner;
+
+  IF NOT coalesce(v_is_owner, false) THEN
+    RAISE EXCEPTION 'Only the active business owner can delete this business';
+  END IF;
+
+  PERFORM set_config('app.allow_owner_delete', 'true', true);
+
+  FOREACH v_table IN ARRAY ARRAY[
+    'stock_movements','audit_log','konektem_sales','konektem_products',
+    'konektem_data','konektem_payments','konektem_codes','konektem_logs',
+    'konektem_presence','konektem_referrals','konektem_support',
+    'konektem_tickets','customers','team_members'
+  ]
+  LOOP
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = v_table
+        AND column_name = 'business_id'
+    ) INTO v_column_exists;
+
+    IF v_column_exists THEN
+      EXECUTE format('DELETE FROM public.%I WHERE business_id = $1', v_table)
+        USING p_business_id;
+    END IF;
+  END LOOP;
+
+  DELETE FROM public.konektem_businesses WHERE id = p_business_id;
+  RETURN true;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.delete_business(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.delete_business(text) TO authenticated;
+
 CREATE OR REPLACE FUNCTION public.claim_legacy_businesses()
 RETURNS integer
 LANGUAGE plpgsql
@@ -797,6 +858,13 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, public
 AS $$
 BEGIN
+  IF current_setting('app.allow_owner_delete', true) = 'true' THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NEW;
+  END IF;
+
   IF OLD.role = 'owner' AND (
     TG_OP = 'DELETE'
     OR (TG_OP = 'UPDATE' AND (
