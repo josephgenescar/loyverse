@@ -100,3 +100,11 @@ Pour tester :
 6. Testez un faux fichier renommé en `.png`, un fichier de plus de 2 MB après compression, puis les trois langues disponibles. Les faux fichiers et les images trop lourdes doivent être refusés.
 
 Aucune API MonCash ou NatCash n’est appelée : le caissier confirme manuellement le paiement après vérification sur son téléphone.
+
+## Équipe et accès par compte
+
+La migration d’accès équipe, `supabase-team-access-migration.sql`, est le fichier SQL à examiner avant exécution. Elle n’a pas été exécutée. Le fichier `supabase-team-access-preflight.sql` est uniquement un inventaire en lecture seule : ce n’est pas la migration. Les propriétaires déjà présents dans Supabase Auth sont associés pendant la migration. Si un propriétaire historique n’a pas encore de compte Auth, il doit créer un compte avec l’adresse email déjà associée à sa boutique et confirmer cette adresse; à sa première connexion, `claim_legacy_businesses` rattache la boutique existante au lieu d’en créer une deuxième.
+
+La fonction `supabase/functions/invite-team-member/index.ts` doit être déployée comme Edge Function `invite-team-member`. Configurez `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` et `APP_URL` dans les secrets de la fonction uniquement. Ne placez jamais `SUPABASE_SERVICE_ROLE_KEY` dans le navigateur.
+
+Après application de la migration, les opérations du tableau d’administration sur `konektem_payments`, `konektem_codes`, `konektem_logs`, `konektem_presence`, `konektem_support`, `konektem_users`, `konektem_data`, `konektem_products` et `konektem_sales` passent par `netlify/functions/admin-data.js`. Définissez `SUPABASE_SERVICE_ROLE_KEY` (ou `SUPABASE_SERVICE_KEY`) comme variable Netlify côté serveur, avec `ADMIN_SESSION_SECRET`; ces valeurs ne doivent pas être ajoutées au HTML ou au JavaScript client. Le système et les tests RLS ne sont pas validés tant que migration, déploiement et tests owner/manager/cashier ne sont pas effectués.

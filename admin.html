@@ -686,7 +686,32 @@ function checkAuth(){
 // SUPABASE HELPER
 // ══════════════════════════════════════════════
 // ── SUPABASE HELPERS — versi konplè ak bon headers ──
+function isAdminManagedTable(path){
+  return /^(konektem_payments|konektem_codes|konektem_logs|konektem_presence|konektem_support|konektem_users|konektem_data|konektem_products|konektem_sales)(?:\?|$)/.test(path);
+}
+
+function adminDataFetch(path, method, body, prefer){
+  var token=sessionStorage.getItem('konektem_admin_token')||'';
+  return fetch('/.netlify/functions/admin-data',{
+    method:'POST',
+    headers:{
+      'Authorization':'Bearer '+token,
+      'Content-Type':'application/json'
+    },
+    body:JSON.stringify({path:path,method:method,body:body,prefer:prefer})
+  }).then(function(response){
+    setSupabaseStatus(response.ok);
+    return response.text().then(function(text){
+      var data;
+      try{data=text?JSON.parse(text):[];}catch(error){throw new Error('Réponse admin invalide.');}
+      if(!response.ok)throw new Error(data.error||'Accès admin refusé.');
+      return data;
+    });
+  });
+}
+
 function supaFetch(path, method, body, prefer){
+  if(isAdminManagedTable(path))return adminDataFetch(path,method,body,prefer);
   var headers = {
     'apikey':        SUPA_KEY,
     'Authorization': 'Bearer ' + SUPA_KEY,
@@ -707,6 +732,11 @@ function supaFetch(path, method, body, prefer){
 
 function supa(endpoint, opts){
   opts = opts || {};
+  if(isAdminManagedTable(endpoint)){
+    var adminHeaders=opts.headers||{};
+    return adminDataFetch(endpoint,opts.method||'GET',opts.body,
+      adminHeaders.Prefer||'return=representation');
+  }
   var headers = Object.assign({
     'apikey':        SUPA_KEY,
     'Authorization': 'Bearer ' + SUPA_KEY,
@@ -1983,15 +2013,7 @@ function saveGlobalMsg(){
 
   // Mettre à jour le champ message_global pour TOUS les utilisateurs
   // (Supabase: UPDATE konektem_users SET message_global = msg WHERE status != 'banned')
-  fetch(SUPA_URL + '/rest/v1/konektem_users?status=neq.banned', {
-    method: 'PATCH',
-    headers: {
-      'apikey': SUPA_KEY,
-      'Authorization': 'Bearer ' + SUPA_KEY,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ message_global: msg })
-  })
+  supaFetch('konektem_users?status=neq.banned', 'PATCH', { message_global: msg }, 'return=minimal')
   .then(function(){
     notif('Message envoyé à tous les utilisateurs actifs.', 'ok');
     logAction('message', 'Message global: ' + msg.slice(0,50));
@@ -2002,15 +2024,7 @@ function saveGlobalMsg(){
 }
 
 function clearGlobalMsg(){
-  fetch(SUPA_URL + '/rest/v1/konektem_users?status=neq.banned', {
-    method: 'PATCH',
-    headers: {
-      'apikey': SUPA_KEY,
-      'Authorization': 'Bearer ' + SUPA_KEY,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ message_global: null })
-  })
+  supaFetch('konektem_users?status=neq.banned', 'PATCH', { message_global: null }, 'return=minimal')
   .then(function(){ notif('Message retiré.', 'ok'); })
   .catch(function(){});
 }

@@ -288,7 +288,19 @@
     <div class="auth-field"><label class="auth-label">Email</label><input class="auth-input" id="si-email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="nom@exemple.com"></div>
     <div class="auth-field"><label class="auth-label">Mot de passe</label><input class="auth-input" id="si-pass" type="password" placeholder="Votre mot de passe"></div>
     <button class="auth-btn" onclick="doSignin()">Se connecter →</button>
+    <div class="auth-switch"><a onclick="sendPasswordReset()">Mot de passe oublié ?</a></div>
     <div class="auth-switch">Pas encore de compte ? <a onclick="switchAuth('signup')">Créer un compte</a></div>
+  </div>
+</div>
+
+<div class="screen hidden" id="screen-reset-password">
+  <div class="auth-card">
+    <div class="auth-title">Définir un nouveau mot de passe</div>
+    <div class="auth-sub">Choisissez un mot de passe personnel d’au moins 8 caractères.</div>
+    <div class="auth-field"><label class="auth-label">Nouveau mot de passe</label><input class="auth-input" id="reset-pass" type="password" autocomplete="new-password" minlength="8"></div>
+    <div class="auth-field"><label class="auth-label">Confirmer le mot de passe</label><input class="auth-input" id="reset-pass-confirm" type="password" autocomplete="new-password" minlength="8"></div>
+    <button class="auth-btn" onclick="updateRecoveredPassword()">Enregistrer le mot de passe</button>
+    <div class="auth-error" id="reset-error"></div>
   </div>
 </div>
 
@@ -1055,6 +1067,9 @@ function showAuthErr(form, msg) {
   } catch(e){}
 })();
 
+try{localStorage.removeItem('konektem_user');}
+catch(error){console.warn('[Auth] Could not remove legacy local credentials.');}
+
 // Secure Supabase Auth flow. Passwords never enter localStorage or the custom REST table.
 function authHeaders(token){
   return {'apikey':SUPA_KEY,'Authorization':'Bearer '+(token||SUPA_KEY),'Content-Type':'application/json'};
@@ -1093,7 +1108,7 @@ function signupErrorMessage(err){
 function redirectToAppWithSession(session){
   if(!session||!session.access_token){window.location.replace('app.html');return;}
   try{
-    window.sessionStorage.setItem('konektem_auth', JSON.stringify({
+    window.localStorage.setItem('konektem_auth', JSON.stringify({
       access_token: session.access_token,
       refresh_token: session.refresh_token || '',
       email: (session.user && (session.user.email || (session.user.user_metadata && session.user.user_metadata.email))) || ''
@@ -1107,7 +1122,7 @@ function doSignup(){
   var phone=document.getElementById('su-phone').value.trim();
   var pass=document.getElementById('su-pass').value;
   if(!name||!email||!phone||!pass){showAuthErr('signup','Veuillez remplir tous les champs.');return;}
-  if(pass.length<6){showAuthErr('signup','Mot de passe : 6 caractères minimum.');return;}
+  if(pass.length<8){showAuthErr('signup','Mot de passe : 8 caractères minimum.');return;}
   if(!isValidEmail(email)){showAuthErr('signup','Adresse email invalide. Vérifiez l’orthographe et utilisez un format comme nom@exemple.com.');return;}
   var btn=document.querySelector('#screen-signup .auth-btn');
   if(btn){btn.disabled=true;btn.textContent=(LANDING_MODAL_COPY[document.documentElement.lang]||LANDING_MODAL_COPY.fr).signupBusy;}
@@ -1116,7 +1131,8 @@ function doSignup(){
     .then(function(data){
       var token=data.access_token;
       if(token){
-        return fetch(SUPA_URL+'/rest/v1/konektem_users',{method:'POST',headers:Object.assign({},authHeaders(token),{'Prefer':'resolution=merge-duplicates,return=minimal'}),body:JSON.stringify({email:email,bizname:name,phone:phone,plan:'trial',status:'active',trial_start:new Date().toISOString(),created_at:new Date().toISOString()})}).catch(function(){}).then(function(){redirectToAppWithSession(data);});
+        redirectToAppWithSession(data);
+        return;
       }
       if(btn){btn.disabled=false;btn.textContent='Créer mon compte gratuit →';}
       showAuthErr('signup','Compte créé. Vérifiez votre email pour confirmer votre inscription, puis connectez-vous.');
@@ -1135,52 +1151,62 @@ function doSignin(){
     .then(function(r){return r.json().then(function(data){if(!r.ok)throw new Error(data.error_description||data.msg||'Email ou mot de passe incorrect.');return data;});})
     .then(function(data){redirectToAppWithSession(data);})
     .catch(function(err){
+      if(btn){btn.disabled=false;btn.textContent='Se connecter →';}
       if(err && (err.name==='TypeError' || err.message==='Failed to fetch')){
-        if(btn){btn.disabled=false;btn.textContent='Se connecter →';}
         showAuthErr('signin',(LANDING_MODAL_COPY[document.documentElement.lang]||LANDING_MODAL_COPY.fr).authNetworkError);
         return;
       }
-      migrateLegacyAccount(email,pass,btn,err);
+      showAuthErr('signin',err&&err.message||'Email ou mot de passe incorrect.');
     });
 }
-function migrateLegacyAccount(email,pass,btn,loginError){
-  var lookupUrl=SUPA_URL+'/rest/v1/konektem_users?email=eq.'+encodeURIComponent(email)+'&select=email,bizname';
-  fetch(lookupUrl,{headers:{'apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY}})
-    .then(function(response){
-      return response.json().then(function(data){
-        if(!response.ok) throw new Error('Supabase legacy lookup '+response.status);
-        return data;
-      });
-    })
-    .then(function(rows){
-      if(!rows||!rows.length) throw loginError||new Error('Email ou mot de passe incorrect.');
-      var legacy=rows[0];
-      var signupBody={
-        email:email,
-        password:pass,
-        data:{full_name:legacy.bizname||email,legacy_account:true}
-      };
-      return fetch(SUPA_URL+'/auth/v1/signup',{method:'POST',headers:authHeaders(),body:JSON.stringify(signupBody)})
-        .then(function(response){
-          return response.json().then(function(data){
-            if(!response.ok) throw new Error(data.msg||data.error_description||'Ce compte existe déjà dans Supabase Auth. Utilisez la récupération de mot de passe.');
-            return data;
-          });
-        })
-        .then(function(data){
-          if(data.access_token){redirectToAppWithSession(data);return;}
-          if(btn){btn.disabled=false;btn.textContent='Se connecter →';}
-          showAuthErr('signin','Votre ancien compte a été reconnu. Vérifiez votre email pour activer votre nouvel accès sécurisé, puis reconnectez-vous.');
-        });
-    })
-    .catch(function(err){
-      if(btn){btn.disabled=false;btn.textContent='Se connecter →';}
-      var msg=err.message==='Supabase legacy lookup 400'
-        ? 'Ancien compte trouvé, mais sa migration nécessite une nouvelle activation. Utilisez « Créer un compte » avec ce même email ou contactez le support.'
-        : (err.message||'Email ou mot de passe incorrect.');
-      showAuthErr('signin',msg);
-    });
+function sendPasswordReset(){
+  var email=document.getElementById('si-email').value.trim().toLowerCase();
+  if(!isValidEmail(email)){showAuthErr('signin','Saisissez une adresse email valide pour recevoir le lien.');return;}
+  fetch(SUPA_URL+'/auth/v1/recover?redirect_to='+encodeURIComponent(window.location.origin+'/index.html'),{
+    method:'POST',headers:authHeaders(),body:JSON.stringify({email:email})
+  }).then(function(response){
+    if(!response.ok) throw new Error('Demande de réinitialisation impossible ('+response.status+').');
+    showAuthErr('signin','Si ce compte existe, un lien de réinitialisation vient d’être envoyé.');
+  }).catch(function(error){showAuthErr('signin',error.message);});
 }
+var RECOVERY_SESSION=null;
+function handleAuthCallback(){
+  var params=new URLSearchParams(window.location.hash.replace(/^#/,''));
+  var accessToken=params.get('access_token');
+  var refreshToken=params.get('refresh_token')||'';
+  if(!accessToken) return;
+  var payload=null;
+  try{payload=JSON.parse(atob(accessToken.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));}catch(error){}
+  RECOVERY_SESSION={
+    access_token:accessToken,refresh_token:refreshToken,
+    user:{id:payload&&payload.sub,email:payload&&payload.email,
+      user_metadata:payload&&payload.user_metadata||{}}
+  };
+  if(params.get('type')==='recovery'){
+    history.replaceState({},document.title,window.location.pathname+window.location.search);
+    showScreen('reset-password');
+    return;
+  }
+  redirectToAppWithSession(RECOVERY_SESSION);
+}
+function updateRecoveredPassword(){
+  var password=document.getElementById('reset-pass').value;
+  var confirmation=document.getElementById('reset-pass-confirm').value;
+  if(!RECOVERY_SESSION||!RECOVERY_SESSION.access_token){showAuthErr('reset','Le lien de récupération est invalide ou expiré.');return;}
+  if(password.length<8){showAuthErr('reset','Le mot de passe doit contenir au moins 8 caractères.');return;}
+  if(password!==confirmation){showAuthErr('reset','Les mots de passe ne correspondent pas.');return;}
+  fetch(SUPA_URL+'/auth/v1/user',{
+    method:'PUT',headers:authHeaders(RECOVERY_SESSION.access_token),
+    body:JSON.stringify({password:password})
+  }).then(function(response){
+    return response.json().then(function(data){
+      if(!response.ok) throw new Error(data.message||data.msg||'Modification du mot de passe impossible.');
+      RECOVERY_SESSION.user=data;
+      redirectToAppWithSession(RECOVERY_SESSION);
+    });
+  }).catch(function(error){showAuthErr('reset',error.message);});
+}
+handleAuthCallback();
 
 // PREMIUM
 var landingSelPlan = 'mensuel';

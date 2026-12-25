@@ -5,7 +5,7 @@ var S = {
   products:[], categories:[], sales:[], clients:[], tickets:[], cart:[],
   connections:[], csvBuf:[], depenses:[], payroll:[], retraits:[], attendance:[],
   editProd:null, viewSale:null, editClient:null, editEmp:null, activeCat:'',
-  employees:[], curImg:'', selPlanId:'mensuel', selPlanTxt:'2 500 HTG/mois',
+  curImg:'', selPlanId:'mensuel', selPlanTxt:'2 500 HTG/mois',
   settings:{
     bizname:'', cashier:'', currency:'HTG', sector:'',
     language:'fr',
@@ -15,9 +15,13 @@ var S = {
     minNetMargin:20, maxOwnerWithdrawalPct:30
   }
 };
+var CLEAN_START_STATE=JSON.parse(JSON.stringify(S));
+var LEGACY_LOCAL_DATA=null;
 
 // Supabase Auth session passed from the landing page. Kept in memory only.
-var AUTH_ACCESS_TOKEN='', AUTH_REFRESH_TOKEN='', AUTH_USER_EMAIL='';
+var AUTH_ACCESS_TOKEN='', AUTH_REFRESH_TOKEN='', AUTH_USER_EMAIL='', AUTH_USER_ID='';
+var CURRENT_MEMBERSHIP=null;
+var TEAM_MEMBERS=[];
 var MERCHANT_PAYMENT_METHODS=[];
 var PAYMENT_METHODS_LOADED=false;
 var PAYMENT_METHODS_ERROR=false;
@@ -44,8 +48,8 @@ function isAuthSessionValid(token){
 }
 function saveAuthSessionToStorage(){
   try{
-    if(window.sessionStorage){
-      window.sessionStorage.setItem('konektem_auth', JSON.stringify({
+    if(window.localStorage){
+      window.localStorage.setItem('konektem_auth', JSON.stringify({
         access_token: AUTH_ACCESS_TOKEN || '',
         refresh_token: AUTH_REFRESH_TOKEN || '',
         email: AUTH_USER_EMAIL || ''
@@ -57,7 +61,8 @@ function clearAuthSession(){
   AUTH_ACCESS_TOKEN='';
   AUTH_REFRESH_TOKEN='';
   AUTH_USER_EMAIL='';
-  try{ if(window.sessionStorage) window.sessionStorage.removeItem('konektem_auth'); }catch(e){}
+  AUTH_USER_ID='';
+  try{ if(window.localStorage) window.localStorage.removeItem('konektem_auth'); }catch(e){}
   if(window.history && window.history.replaceState){
     var cleanUrl = window.location.pathname + window.location.search;
     window.history.replaceState({}, document.title, cleanUrl);
@@ -65,20 +70,21 @@ function clearAuthSession(){
 }
 function readAuthSessionFromStorage(){
   try{
-    if(!window.sessionStorage) return false;
-    var raw = window.sessionStorage.getItem('konektem_auth');
+    if(!window.localStorage) return false;
+    var raw = window.localStorage.getItem('konektem_auth');
     if(!raw) return false;
     var data = JSON.parse(raw);
     if(!data || !data.access_token) return false;
-    if(!isAuthSessionValid(data.access_token)){
+    if(!data.refresh_token && !isAuthSessionValid(data.access_token)){
       clearAuthSession();
       return false;
     }
     AUTH_ACCESS_TOKEN = data.access_token || '';
     AUTH_REFRESH_TOKEN = data.refresh_token || '';
+    var payload = decodeJwtPayload(AUTH_ACCESS_TOKEN);
+    AUTH_USER_ID = payload && payload.sub || '';
     AUTH_USER_EMAIL = data.email || '';
     if(!AUTH_USER_EMAIL){
-      var payload = decodeJwtPayload(AUTH_ACCESS_TOKEN);
       AUTH_USER_EMAIL = (payload && (payload.email || (payload.user_metadata && payload.user_metadata.email) || '')) || '';
     }
     return true;
@@ -98,13 +104,10 @@ function readAuthSessionFromStorage(){
   var params=new URLSearchParams(hash);
   AUTH_ACCESS_TOKEN=params.get('access_token')||'';
   AUTH_REFRESH_TOKEN=params.get('refresh_token')||'';
-  if(AUTH_ACCESS_TOKEN && !isAuthSessionValid(AUTH_ACCESS_TOKEN)){
-    clearAuthSession();
-    return;
-  }
   if(AUTH_ACCESS_TOKEN){
     try{
       var payload = decodeJwtPayload(AUTH_ACCESS_TOKEN);
+      AUTH_USER_ID = payload && payload.sub || '';
       AUTH_USER_EMAIL = (payload && (payload.email || (payload.user_metadata && payload.user_metadata.email) || '')) || '';
       saveAuthSessionToStorage();
       if(window.history && window.history.replaceState){
@@ -125,9 +128,9 @@ var TRIAL_LIMIT_SALES = 30;
 var TRIAL_DAYS = 7;
 
 var LANGUAGE_PACKS = {
-  fr:{welcome:'Bienvenue sur Konektem 👋',setup:'Configurez votre espace en quelques secondes. Aucun compte requis.',shop:'Nom de votre boutique',cashier:'Nom du caissier',currency:'Devise',language:'Langue',continue:'Continuer →',sector:'Votre secteur d’activité',sectorSub:'L’application s’adapte automatiquement à votre domaine.',ready:'Tout est prêt ! 🎉',launch:'🚀 Lancer Konektem',quick:'CONFIGURATION RAPIDE',sales:'Vente',receipts:'Reçus',products:'Articles',tickets:'Tickets ouverts',clients:'Clients',team:'Équipe / Caissiers',suppliers:'Fournisseurs & Achats',daily:'Rapport journalier',finance:'Santé financière',settings:'Paramètres',shopPlaceholder:'Ex: Pharmacie Saint-Louis',cashierPlaceholder:'Ex: Jean-Baptiste',currencies:['HTG – Gourde Haïtienne','USD – Dollar Américain','EUR – Euro','DOP – Peso Dominicain']},
-  en:{welcome:'Welcome to Konektem 👋',setup:'Set up your workspace in seconds. No account required.',shop:'Business name',cashier:'Cashier name',currency:'Currency',language:'Language',continue:'Continue →',sector:'Your business sector',sectorSub:'The app automatically adapts to your business.',ready:'Everything is ready! 🎉',launch:'🚀 Launch Konektem',quick:'QUICK SETUP',sales:'Sales',receipts:'Receipts',products:'Products',tickets:'Open tickets',clients:'Customers',team:'Team / Cashiers',suppliers:'Suppliers & Purchases',daily:'Daily report',finance:'Financial health',settings:'Settings',shopPlaceholder:'Example: Saint-Louis Pharmacy',cashierPlaceholder:'Example: Jean-Baptiste',currencies:['HTG – Haitian Gourde','USD – US Dollar','EUR – Euro','DOP – Dominican Peso']},
-  es:{welcome:'Bienvenido a Konektem 👋',setup:'Configura tu espacio en segundos. No necesitas una cuenta.',shop:'Nombre del negocio',cashier:'Nombre del cajero',currency:'Moneda',language:'Idioma',continue:'Continuar →',sector:'Tu sector de actividad',sectorSub:'La aplicación se adapta automáticamente a tu negocio.',ready:'¡Todo está listo! 🎉',launch:'🚀 Iniciar Konektem',quick:'CONFIGURACIÓN RÁPIDA',sales:'Ventas',receipts:'Recibos',products:'Productos',tickets:'Tickets abiertos',clients:'Clientes',team:'Equipo / Cajeros',suppliers:'Proveedores y Compras',daily:'Informe diario',finance:'Salud financiera',settings:'Configuración',shopPlaceholder:'Ejemplo: Farmacia Saint-Louis',cashierPlaceholder:'Ejemplo: Jean-Baptiste',currencies:['HTG – Gourda haitiana','USD – Dólar estadounidense','EUR – Euro','DOP – Peso dominicano']}
+  fr:{welcome:'Bienvenue sur Konektem 👋',setup:'Configurez votre boutique. Votre compte est déjà connecté.',shop:'Nom de votre boutique',cashier:'Nom du caissier',currency:'Devise',language:'Langue',continue:'Continuer →',sector:'Votre secteur d’activité',sectorSub:'L’application s’adapte automatiquement à votre domaine.',ready:'Tout est prêt ! 🎉',launch:'🚀 Lancer Konektem',quick:'CONFIGURATION RAPIDE',sales:'Vente',receipts:'Reçus',products:'Articles',tickets:'Tickets ouverts',clients:'Clients',team:'Équipe / Caissiers',suppliers:'Fournisseurs & Achats',daily:'Rapport journalier',finance:'Santé financière',settings:'Paramètres',shopPlaceholder:'Ex: Pharmacie Saint-Louis',cashierPlaceholder:'Ex: Jean-Baptiste',currencies:['HTG – Gourde Haïtienne','USD – Dollar Américain','EUR – Euro','DOP – Peso Dominicain']},
+  en:{welcome:'Welcome to Konektem 👋',setup:'Set up your business. Your account is already signed in.',shop:'Business name',cashier:'Cashier name',currency:'Currency',language:'Language',continue:'Continue →',sector:'Your business sector',sectorSub:'The app automatically adapts to your business.',ready:'Everything is ready! 🎉',launch:'🚀 Launch Konektem',quick:'QUICK SETUP',sales:'Sales',receipts:'Receipts',products:'Products',tickets:'Open tickets',clients:'Customers',team:'Team / Cashiers',suppliers:'Suppliers & Purchases',daily:'Daily report',finance:'Financial health',settings:'Settings',shopPlaceholder:'Example: Saint-Louis Pharmacy',cashierPlaceholder:'Example: Jean-Baptiste',currencies:['HTG – Haitian Gourde','USD – US Dollar','EUR – Euro','DOP – Dominican Peso']},
+  es:{welcome:'Bienvenido a Konektem 👋',setup:'Configura tu negocio. Tu cuenta ya está conectada.',shop:'Nombre del negocio',cashier:'Nombre del cajero',currency:'Moneda',language:'Idioma',continue:'Continuar →',sector:'Tu sector de actividad',sectorSub:'La aplicación se adapta automáticamente a tu negocio.',ready:'¡Todo está listo! 🎉',launch:'🚀 Iniciar Konektem',quick:'CONFIGURACIÓN RÁPIDA',sales:'Ventas',receipts:'Recibos',products:'Productos',tickets:'Tickets abiertos',clients:'Clientes',team:'Equipo / Cajeros',suppliers:'Proveedores y Compras',daily:'Informe diario',finance:'Salud financiera',settings:'Configuración',shopPlaceholder:'Ejemplo: Farmacia Saint-Louis',cashierPlaceholder:'Ejemplo: Jean-Baptiste',currencies:['HTG – Gourda haitiana','USD – Dólar estadounidense','EUR – Euro','DOP – Peso dominicano']}
 };
 
 var PAYMENT_LABELS={
@@ -169,9 +172,8 @@ function applyLanguage(){
     var select=document.getElementById(id);
     if(select) Array.prototype.forEach.call(select.options,function(option,index){if(packCurrencies[index]) option.textContent=packCurrencies[index];});
   });
-  var shopInput=document.getElementById('ob-biz'), cashInput=document.getElementById('ob-cash');
+  var shopInput=document.getElementById('ob-biz');
   if(shopInput) shopInput.placeholder=pack.shopPlaceholder;
-  if(cashInput) cashInput.placeholder=pack.cashierPlaceholder;
   var langEls=document.querySelectorAll('#ob-lang,#s-lang');
   langEls.forEach(function(el){el.value=lang;});
 }
@@ -283,13 +285,62 @@ var SECTOR_SEEDS = {
   ]
 };
 
-function save(){ try{localStorage.setItem('konektem_app',JSON.stringify(S));}catch(e){} }
+function removeLegacyCredentials(data){
+  if(!data||typeof data!=='object') return;
+  delete data.employees;
+  delete data.owner_password;
+  if(data.settings&&typeof data.settings==='object'){
+    delete data.settings.ownerPassword;
+    delete data.settings.owner_password;
+  }
+}
+function businessCacheKey(userId,businessId){
+  return 'konektem_app_'+encodeURIComponent(userId)+'_'+encodeURIComponent(businessId);
+}
+function resetAppState(){
+  var language=S.settings&&S.settings.language||'fr';
+  S=JSON.parse(JSON.stringify(CLEAN_START_STATE));
+  S.settings.language=language;
+}
+function clearLegacyCredentialStorage(){
+  try{localStorage.removeItem('konektem_user');}
+  catch(error){console.warn('[Team] Could not remove legacy local credentials.');}
+  try{
+    for(var i=localStorage.length-1;i>=0;i--){
+      var key=localStorage.key(i);
+      if(key!=='konektem_app'&&key.indexOf('konektem_app_')!==0) continue;
+      var raw=localStorage.getItem(key);
+      if(!raw) continue;
+      try{
+        var data=JSON.parse(raw);
+        removeLegacyCredentials(data);
+        localStorage.setItem(key,JSON.stringify(data));
+      }catch(error){console.warn('[Team] Could not clean legacy local data:',key);}
+    }
+  }catch(error){}
+}
+function save(){
+  removeLegacyCredentials(S);
+  try{
+    var key=AUTH_USER_ID&&CURRENT_BIZ_ID?businessCacheKey(AUTH_USER_ID,CURRENT_BIZ_ID):'konektem_app';
+    localStorage.setItem(key,JSON.stringify(S));
+  }catch(e){}
+}
 function load(){
   ['kays_v2','kays_v3','kes_ayisyen','kes_ayisyen_v2','konektem_v1'].forEach(function(k){
     try{localStorage.removeItem(k);}catch(e){}
   });
-  var d=localStorage.getItem('konektem_app');
-  if(d){ try{ var p=JSON.parse(d); S=Object.assign({},S,p); }catch(e){} }
+  clearLegacyCredentialStorage();
+  var cached=AUTH_USER_ID&&typeof readCachedMembership==='function'?readCachedMembership():null;
+  var key=cached?businessCacheKey(AUTH_USER_ID,cached.business_id):'konektem_app';
+  var d=AUTH_USER_ID&& !cached ? null : localStorage.getItem(key);
+  if(d){ try{ var p=JSON.parse(d); removeLegacyCredentials(p); S=Object.assign({},S,p); }catch(e){} }
+  if(AUTH_USER_ID&&!cached){
+    try{
+      var legacy=localStorage.getItem('konektem_app');
+      if(legacy) LEGACY_LOCAL_DATA=JSON.parse(legacy);
+    }catch(e){}
+  }
   if(!S.connections) S.connections=[];
   if(!S.clients) S.clients=[];
   if(!S.tickets) S.tickets=[];
@@ -299,7 +350,6 @@ function load(){
   var globalLanguage='';
   try{globalLanguage=localStorage.getItem('konektem_language')||'';}catch(e){}
   if(globalLanguage&&LANGUAGE_PACKS[globalLanguage]) S.settings.language=globalLanguage;
-  if(!S.employees)    S.employees=[];
   if(!S.fournisseurs) S.fournisseurs=[];
   if(!S.achats)       S.achats=[];
   if(!S.depenses)     S.depenses=[];
@@ -427,9 +477,13 @@ function updateTrialBar(){
   else document.getElementById('trial-fill').style.background='linear-gradient(90deg,var(--gold),#fbbf24)';
 }
 
-function showPremium(){ document.getElementById('premMov').classList.add('show'); }
+function showPremium(){
+  if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}
+  document.getElementById('premMov').classList.add('show');
+}
 
 function selPlan(el,id,txt){
+  if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}
   document.querySelectorAll('.pm-plan').forEach(function(p){p.classList.remove('sel');});
   el.classList.add('sel'); S.selPlanId=id; S.selPlanTxt=txt;
   var fourPochBtn=document.getElementById('4poch-btn');
@@ -452,7 +506,7 @@ function getSessionUserEmail(){
   return getCurrentUserEmail();
 }
 function requireAuthSession(){
-  if(!AUTH_ACCESS_TOKEN || !AUTH_USER_EMAIL || !isAuthSessionValid(AUTH_ACCESS_TOKEN)){
+  if(!AUTH_ACCESS_TOKEN || !AUTH_USER_ID || !CURRENT_MEMBERSHIP || CURRENT_MEMBERSHIP.active!==true){
     clearAuthSession();
     window.location.replace('index.html');
     return false;
@@ -462,8 +516,150 @@ function requireAuthSession(){
 function appAuthHeaders(){
   return {'apikey':SUPA_KEY_APP,'Authorization':'Bearer '+(AUTH_ACCESS_TOKEN||SUPA_KEY_APP),'Content-Type':'application/json'};
 }
+function refreshAuthSession(){
+  if(!AUTH_REFRESH_TOKEN) return Promise.reject(new Error('Votre session doit être renouvelée. Reconnectez-vous.'));
+  return fetch(SUPA_URL_APP+'/auth/v1/token?grant_type=refresh_token',{
+    method:'POST',
+    headers:{'apikey':SUPA_KEY_APP,'Content-Type':'application/json'},
+    body:JSON.stringify({refresh_token:AUTH_REFRESH_TOKEN})
+  }).then(function(response){
+    return response.json().then(function(data){
+      if(!response.ok || !data.access_token) throw new Error(data.error_description||data.msg||'Impossible de renouveler la session.');
+      AUTH_ACCESS_TOKEN=data.access_token;
+      AUTH_REFRESH_TOKEN=data.refresh_token||AUTH_REFRESH_TOKEN;
+      AUTH_USER_ID=data.user&&data.user.id||((decodeJwtPayload(data.access_token)||{}).sub||AUTH_USER_ID);
+      AUTH_USER_EMAIL=(data.user&&data.user.email)||AUTH_USER_EMAIL;
+      saveAuthSessionToStorage();
+      return true;
+    });
+  });
+}
+function ensureAuthSession(){
+  if(!AUTH_ACCESS_TOKEN) return Promise.reject(new Error('Connexion requise.'));
+  var payload=decodeJwtPayload(AUTH_ACCESS_TOKEN);
+  var expiresAt=payload&&Number(payload.exp||0)*1000||0;
+  if(expiresAt>Date.now()+60000) return Promise.resolve(true);
+  return refreshAuthSession();
+}
+function appSupabaseFetch(url,options){
+  options=options||{};
+  return ensureAuthSession().then(function(){
+    options.headers=Object.assign({},options.headers||{},appAuthHeaders());
+    return fetch(url,options);
+  });
+}
+function roleToUiRole(role){
+  return ({owner:'proprio',manager:'gerant',cashier:'caissier',seller:'vendeur'})[role]||'';
+}
+function applyMembership(member,offline){
+  CURRENT_MEMBERSHIP=member;
+  CURRENT_BIZ_ID=member.business_id;
+  AUTH_USER_ID=member.user_id;
+  S.settings.businessId=member.business_id;
+  S.settings.cashier=member.name;
+  S.userEmail=member.email||AUTH_USER_EMAIL;
+  applyRoleRestrictions(roleToUiRole(member.role));
+  try{
+    localStorage.setItem('konektem_membership',JSON.stringify({
+      business_id:member.business_id,user_id:member.user_id,email:member.email,
+      name:member.name,role:member.role,active:member.active===true,
+      cached_at:new Date().toISOString()
+    }));
+  }catch(error){}
+}
+function readCachedMembership(){
+  try{
+    var cached=JSON.parse(localStorage.getItem('konektem_membership')||'null');
+    if(cached&&cached.active===true&&cached.user_id===AUTH_USER_ID&&cached.business_id&&roleToUiRole(cached.role)) return cached;
+  }catch(error){}
+  return null;
+}
+function loadMembershipCache(member){
+  resetAppState();
+  var scoped=localStorage.getItem(businessCacheKey(member.user_id,member.business_id));
+  var data=null;
+  if(scoped){
+    try{data=JSON.parse(scoped);}catch(error){console.warn('[Storage] Saved business data could not be parsed.');}
+  }else if(member.role==='owner'&&LEGACY_LOCAL_DATA
+      &&LEGACY_LOCAL_DATA.settings
+      &&LEGACY_LOCAL_DATA.settings.businessId===member.business_id){
+    data=LEGACY_LOCAL_DATA;
+  }
+  if(data&&typeof data==='object'){
+    removeLegacyCredentials(data);
+    S=Object.assign({},S,data);
+    if(!S.settings) S.settings={};
+  }
+}
+function bootstrapMembership(){
+  if(!AUTH_USER_ID) return Promise.reject(new Error('Session Konektem invalide.'));
+  var url=SUPA_URL_APP+'/rest/v1/team_members?select=business_id,user_id,email,name,role,active&user_id=eq.'
+    +encodeURIComponent(AUTH_USER_ID)+'&active=eq.true&order=created_at.asc';
+  function fetchMemberships(){
+    return appSupabaseFetch(url).then(function(response){
+      if(!response.ok) throw new Error('Chargement de l’équipe impossible ('+response.status+').');
+      return response.json();
+    });
+  }
+  return fetchMemberships().then(function(members){
+    if(Array.isArray(members)&&members.length) return members;
+    return appSupabaseFetch(SUPA_URL_APP+'/rest/v1/rpc/claim_legacy_businesses',{
+      method:'POST',body:JSON.stringify({})
+    }).then(function(response){
+      if(!response.ok) throw new Error('Impossible de rattacher votre ancienne boutique ('+response.status+').');
+      return fetchMemberships();
+    });
+  }).then(function(members){
+    if(!Array.isArray(members)||!members.length){
+      CURRENT_MEMBERSHIP=null;
+      localStorage.removeItem('konektem_membership');
+      return null;
+    }
+    var currentId=localStorage.getItem('konektem_current_biz')||'';
+    var member=members.find(function(item){return item.business_id===currentId;})||members[0];
+    loadMembershipCache(member);
+    applyMembership(member,false);
+    localStorage.setItem('konektem_current_biz',member.business_id);
+    var bizUrl=SUPA_URL_APP+'/rest/v1/konektem_businesses?id=eq.'+encodeURIComponent(member.business_id)
+      +'&select=id,bizname,secteur,currency,plan,status,trial_start,settings_json';
+    return appSupabaseFetch(bizUrl).then(function(response){
+      if(!response.ok) throw new Error('Chargement de la boutique impossible ('+response.status+').');
+      return response.json();
+    }).then(function(rows){
+      if(rows&&rows[0]){
+        var business=rows[0];
+        S.settings.bizname=business.bizname||S.settings.bizname;
+        S.settings.sector=business.secteur||S.settings.sector;
+        S.settings.currency=business.currency||S.settings.currency;
+        S.settings.plan=business.plan||S.settings.plan;
+        S.settings.trialStart=business.trial_start||S.settings.trialStart;
+        S.settings.onboardingDone=true;
+        var settings=business.settings_json;
+        if(typeof settings==='string'){try{settings=JSON.parse(settings);}catch(error){settings={};}}
+        if(settings&&typeof settings==='object') S.settings=Object.assign({},S.settings,settings);
+      }
+        S.settings.businessId=member.business_id;
+        S.settings.cashier=member.name;
+        save();
+      return member;
+    });
+  }).catch(function(error){
+    var cached=readCachedMembership();
+    var networkFailure=error&&(
+      error.name==='TypeError'
+      ||(!navigator.onLine)
+      ||/failed to fetch|networkerror/i.test(error.message||'')
+    );
+    if(cached&&networkFailure){
+      applyMembership(cached,true);
+      return cached;
+    }
+    throw error;
+  });
+}
 
 function do4Poch(){
+  if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}
   var plan = S.selPlanId || 'mensuel';
   var email = getCurrentUserEmail();
   var btn = document.getElementById('4poch-btn');
@@ -490,6 +686,7 @@ function do4Poch(){
 }
 
 function doPayPal(){
+  if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}
   var plan = S.selPlanId || 'mensuel';
   var prix = plan === 'annuel' ? PRIX_ANNUEL : PRIX_MENSUEL;
   var email = getCurrentUserEmail();
@@ -658,26 +855,21 @@ function showManualPayModal(plan, prix, unite){
 
 // ── Enrejistre entansyon peman nan Supabase ──
 function recordPaymentIntent(plan, montant){
-  var userEmail = S.userEmail || (function(){
-    return getCurrentUserEmail();
-  })();
-  fetch('https://mnpgapvltdrpztnjmeie.supabase.co/rest/v1/konektem_payments', {
-    method: 'POST',
-    headers: {
-      'apikey': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1ucGdhcHZsdGRycHp0bmptZWllIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQxMzg5NDQsImV4cCI6MjA4OTcxNDk0NH0.6R9xGtGSJivvVxwqI2EfWjK3pAArZquIMxeEi-lt6tE',
-      'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1ucGdhcHZsdGRycHp0bmptZWllIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQxMzg5NDQsImV4cCI6MjA4OTcxNDk0NH0.6R9xGtGSJivvVxwqI2EfWjK3pAArZquIMxeEi-lt6tE',
-      'Content-Type': 'application/json',
-      'Prefer': 'return=minimal'
-    },
-    body: JSON.stringify({
-      user_email: userEmail,
-      plan: plan,
-      amount: montant,
-      method: 'MonCash',
-      status: 'pending',
-      created_at: new Date().toISOString()
+  if(!can('settings')||!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner')
+    return Promise.reject(new Error('Seul le propriétaire peut enregistrer un paiement.'));
+  return appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_payments',{
+    method:'POST',headers:{'Prefer':'return=minimal'},
+    body:JSON.stringify({
+      user_email:getCurrentUserEmail(),plan:plan,amount:montant,
+      method:'MonCash',status:'pending',created_at:new Date().toISOString()
     })
-  }).catch(function(){});
+  }).then(function(response){
+    if(!response.ok)throw new Error('Enregistrement du paiement refusé ('+response.status+').');
+    return true;
+  }).catch(function(error){
+    notif('❌ '+error.message,'err');
+    return false;
+  });
 }
 
 function closePay(){
@@ -707,91 +899,25 @@ function verifyCode(){
   showCodeResult('loading', '⏳ Verifikasyon en cours...');
   if(btn){ btn.disabled=true; btn.textContent='...'; }
 
-  var userEmail = '';
-  userEmail = getCurrentUserEmail();
-
-  // Query dirèk nan tab konektem_codes
-  var queryUrl = SUPA_URL_APP + '/rest/v1/konektem_codes?code=eq.'
-    + encodeURIComponent(code) + '&select=id,code,plan,used,used_by';
-
-  console.log('[VerifyCode] Chèche kòd:', code);
-  console.log('[VerifyCode] URL:', queryUrl);
-
-  fetch(queryUrl, {
-    headers:{
-      'apikey':        SUPA_KEY_APP,
-      'Authorization': 'Bearer ' + SUPA_KEY_APP,
-      'Content-Type':  'application/json'
-    }
-  })
-  .then(function(r){
-    console.log('[VerifyCode] HTTP status:', r.status);
-    if(!r.ok){
-      return r.text().then(function(t){
-        console.error('[VerifyCode] Erè HTTP:', t);
-        throw new Error('HTTP ' + r.status + ': ' + t);
-      });
-    }
-    return r.json();
-  })
-  .then(function(rows){
-    console.log('[VerifyCode] Rows resevwa:', JSON.stringify(rows));
-    if(btn){ btn.disabled=false; btn.textContent='Valide'; }
-
-    if(!Array.isArray(rows) || rows.length === 0){
-      console.warn('[VerifyCode] Kòd pa jwenn nan Supabase');
-      showCodeResult('err', '❌ Kòd ' + code + ' pa jwenn. Kontakte nou sou WhatsApp.');
-      return;
-    }
-
-    var row = rows[0];
-    console.log('[VerifyCode] Row:', JSON.stringify(row));
-
-    if(row.used){
-      showCodeResult('err', '❌ Kòd sa deja itilize pa ' + (row.used_by||'yon lòt kliyan') + '. Kontakte nou.');
-      return;
-    }
-
-    // ✅ Kòd bon — marke kòm itilize
-    showCodeResult('loading', '✅ Kòd bon! Aktivasyon en cours...');
-
-    // Marke used nan Supabase
-    fetch(SUPA_URL_APP + '/rest/v1/konektem_codes?id=eq.' + row.id, {
-      method: 'PATCH',
-      headers:{
-        'apikey': SUPA_KEY_APP, 'Authorization': 'Bearer ' + SUPA_KEY_APP,
-        'Content-Type': 'application/json', 'Prefer': 'return=minimal'
-      },
-      body: JSON.stringify({
-        used:    true,
-        used_by: userEmail,
-        used_at: new Date().toISOString()
-      })
-    }).catch(function(e){ console.warn('[VerifyCode] PATCH used echwe:', e); });
-
-    // Mete a jou plan kliyan nan Supabase
-    if(userEmail){
-      fetch(SUPA_URL_APP + '/rest/v1/konektem_users?email=eq.' + encodeURIComponent(userEmail), {
-        method: 'PATCH',
-        headers:{
-          'apikey': SUPA_KEY_APP, 'Authorization': 'Bearer ' + SUPA_KEY_APP,
-          'Content-Type': 'application/json', 'Prefer': 'return=minimal'
-        },
-        body: JSON.stringify({
-          plan:         'premium',
-          status:       'active',
-          premium_date: new Date().toISOString()
-        })
-      }).catch(function(e){ console.warn('[VerifyCode] PATCH user echwe:', e); });
-    }
-
-    // Aktive Premium lokal imedyatman
-    activatePremium(code, row.plan || 'mensuel');
-  })
-  .catch(function(err){
-    console.error('[VerifyCode] Catch erè:', err.message);
-    if(btn){ btn.disabled=false; btn.textContent='Valide'; }
-    showCodeResult('err', '❌ Erè koneksyon. Verifye entènèt ou epi eseye ankò.');
+  if(!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner'){
+    if(btn){btn.disabled=false;btn.textContent='Valide';}
+    showCodeResult('err','Se sèlman pwopriyetè a ki ka aktive plan boutik la.');
+    return;
+  }
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/rpc/redeem_team_premium_code',{
+    method:'POST',
+    body:JSON.stringify({p_business_id:CURRENT_BIZ_ID,p_code:code})
+  }).then(function(response){
+    return response.text().then(function(body){
+      if(!response.ok)throw new Error('Kòd la pa valab, ekspire, oswa deja itilize.');
+      return body?JSON.parse(body):{};
+    });
+  }).then(function(result){
+    if(btn){btn.disabled=false;btn.textContent='Valide';}
+    activatePremium(code,result.plan||'mensuel');
+  }).catch(function(error){
+    if(btn){btn.disabled=false;btn.textContent='Valide';}
+    showCodeResult('err',error.message);
   });
 }
 
@@ -819,32 +945,11 @@ function verifyCodeLocal(code){
 
 function activatePremium(code, planRecu){
   S.settings.plan = 'premium';
-  if(planRecu) S.settings.premiumPlan = planRecu;
+  S.settings.premiumPlan = planRecu || 'mensuel';
   S.settings.premiumDate = new Date().toISOString();
   S.settings.premiumCode = code;
-  S.settings.premiumPlan = S.selPlanId || 'mensuel';
   S.settings.validCodes = (S.settings.validCodes||[]).filter(function(c){ return c!==code; });
   save();
-
-  // ── Sync Premium → Supabase ──
-  var userEmail = getCurrentUserEmail();
-  if(userEmail){
-    fetch('https://mnpgapvltdrpztnjmeie.supabase.co/rest/v1/konektem_users?email=eq.'+encodeURIComponent(userEmail), {
-      method: 'PATCH',
-      headers: {
-        'apikey': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1ucGdhcHZsdGRycHp0bmptZWllIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQxMzg5NDQsImV4cCI6MjA4OTcxNDk0NH0.6R9xGtGSJivvVxwqI2EfWjK3pAArZquIMxeEi-lt6tE',
-        'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1ucGdhcHZsdGRycHp0bmptZWllIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQxMzg5NDQsImV4cCI6MjA4OTcxNDk0NH0.6R9xGtGSJivvVxwqI2EfWjK3pAArZquIMxeEi-lt6tE',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        plan: 'premium',
-        status: 'active',
-        premium_code: code,
-        premium_date: new Date().toISOString(),
-        premium_plan: S.selPlanId||'mensuel'
-      })
-    }).catch(function(){});
-  }
 
   closePay();
   var wall = document.getElementById('expired-wall');
@@ -910,9 +1015,8 @@ var obSec='';
 function obNext(step){
   if(step===0){
     var biz=document.getElementById('ob-biz').value.trim();
-    var cash=document.getElementById('ob-cash').value.trim();
-    if(!biz||!cash){notif('Veuillez remplir tous les champs.','err');return;}
-    S.settings.bizname=biz; S.settings.cashier=cash;
+    if(!biz){notif('Veuillez indiquer le nom de votre boutique.','err');return;}
+    S.settings.bizname=biz;
     S.settings.currency=document.getElementById('ob-cur').value;
   }
   if(step===1){
@@ -921,8 +1025,8 @@ function obNext(step){
     var icons={marche:'🛒',pharmacie:'💊',electronique:'📱',restaurant:'🍽️',store:'👗',quincaillerie:'🔧',depot:'🏭',salon:'✂️',service:'🛠️'};
     document.getElementById('ob-confirm').textContent='Votre espace '+S.settings.bizname+' est configuré en mode '+SECTOR_LABELS[obSec]+'.';
     document.getElementById('ob-summary').innerHTML=[
-      obRow('🏪',S.settings.bizname),obRow('👤',S.settings.cashier),
-      obRow(icons[obSec],SECTOR_LABELS[obSec]),obRow('💰',S.settings.currency)
+      obRow('🏪',S.settings.bizname),obRow(icons[obSec],SECTOR_LABELS[obSec]),
+      obRow('💰',S.settings.currency)
     ].join('');
   }
   goObStep(step+1);
@@ -943,40 +1047,48 @@ function selSec(el,sec){
   document.getElementById('ob-btn1').disabled=false;
 }
 function launchApp(){
-  S.settings.onboardingDone = true;
-  S.settings.trialStart     = new Date().toISOString();
-  S.settings.businessId     = S.settings.businessId || uid();
-  S.categories = SECTOR_CATS[S.settings.sector] || ['Général'];
-  var seeds = SECTOR_SEEDS[S.settings.sector] || SECTOR_SEEDS.marche;
-  S.products = seeds.map(function(p){
+  if(!AUTH_ACCESS_TOKEN||!AUTH_USER_ID){
+    window.location.replace('index.html');
+    return;
+  }
+  var sector=S.settings.sector||'marche';
+  var seeds=(SECTOR_SEEDS[sector]||SECTOR_SEEDS.marche).map(function(p){
     return Object.assign({id:uid(),icon:'',img:'',barcode:'',source:'manual',connType:''},p);
   });
-  save();
-
-  // Enrejistre sektè + biznis nan Supabase pou admin wè
-  var email = getCurrentUserEmail();
-  if(email){
-    fetch(SUPA_URL_APP+'/rest/v1/konektem_users', {
-      method:'POST',
-      headers:{
-        'apikey':SUPA_KEY_APP,'Authorization':'Bearer '+SUPA_KEY_APP,
-        'Content-Type':'application/json',
-        'Prefer':'resolution=merge-duplicates,return=minimal',
-        'on_conflict':'email'
-      },
-      body: JSON.stringify({
-        email:       email,
-        bizname:     S.settings.bizname,
-        secteur:     S.settings.sector,
-        plan:        'trial',
-        status:      'active',
-        trial_start: S.settings.trialStart,
-        business_id: S.settings.businessId,
-        created_at:  new Date().toISOString()
-      })
-    }).catch(function(){});
-  }
-  startApp();
+  var button=document.getElementById('ob-launch-btn');
+  if(button){button.disabled=true;button.textContent='⏳ Création de votre boutique...';}
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/rpc/create_business',{
+    method:'POST',
+    body:JSON.stringify({
+      p_bizname:S.settings.bizname,
+      p_secteur:S.settings.sector||'marche',
+      p_currency:S.settings.currency||'HTG'
+    })
+  }).then(function(response){
+    return response.text().then(function(body){
+      if(!response.ok) throw new Error(body||'Création de la boutique impossible.');
+      return body?JSON.parse(body):'';
+    });
+  }).then(function(businessId){
+    if(typeof businessId!=='string'||!businessId) throw new Error('Identifiant de boutique invalide.');
+    localStorage.setItem('konektem_current_biz',businessId);
+    return bootstrapMembership().then(function(member){
+      if(!member||member.business_id!==businessId)
+        throw new Error('Impossible de charger le rôle de propriétaire après la création.');
+      S.settings.onboardingDone=true;
+      S.settings.trialStart=S.settings.trialStart||new Date().toISOString();
+      S.settings.sector=sector;
+      S.categories=SECTOR_CATS[sector]||['Général'];
+      S.products=seeds;
+      return member;
+    });
+  }).then(function(){
+    save();
+    startApp();
+  }).catch(function(error){
+    if(button){button.disabled=false;button.textContent='🚀 Lancer Konektem';}
+    notif('❌ '+error.message,'err');
+  });
 }
 
 // ── APP START ──
@@ -988,25 +1100,15 @@ var SUPA_URL_APP = 'https://mnpgapvltdrpztnjmeie.supabase.co';
 var SUPA_KEY_APP = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1ucGdhcHZsdGRycHp0bmptZWllIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQxMzg5NDQsImV4cCI6MjA4OTcxNDk0NH0.6R9xGtGSJivvVxwqI2EfWjK3pAArZquIMxeEi-lt6tE';
 
 function syncUserToSupabase(){
-  try {
-    var email = getCurrentUserEmail();
-    if(!email) return;
-    S.userEmail = email;
+  var email = getCurrentUserEmail();
+  if(!email) return;
+  S.userEmail = email;
 
-    // ── ETAP 1: Tire done kliyan depi Supabase ──
-    fetch(SUPA_URL_APP+'/rest/v1/konektem_users?email=eq.'+encodeURIComponent(email)+'&select=plan,status,trial_days,premium_date,premium_plan,message_global,price_mensuel,price_annuel', {
-      headers: {
-        'apikey': SUPA_KEY_APP,
-        'Authorization': 'Bearer '+SUPA_KEY_APP
-      }
-    })
-    .then(function(r){ return r.json(); })
+  // Read platform account status and subscription fields; never upsert this row from the browser.
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_users?email=eq.'+encodeURIComponent(email)+'&select=plan,status,trial_days,premium_date,premium_plan,message_global,price_mensuel,price_annuel')
+    .then(function(r){if(!r.ok)throw new Error('Chargement du compte impossible ('+r.status+').');return r.json();})
     .then(function(data){
-      if(!Array.isArray(data) || data.length === 0){
-        // Kliyan pa nan Supabase — kreye li
-        pushUserToSupabase(email);
-        return;
-      }
+      if(!Array.isArray(data) || data.length === 0) return;
       var remote = data[0];
 
       // ── VERIFYE BAN oswa LOCK ──
@@ -1072,55 +1174,16 @@ function syncUserToSupabase(){
         notif('📢 ' + remote.message_global, 'inf');
       }
 
-      // ── ETAP 2: Pouse done lokal → Supabase ──
-      pushUserToSupabase(email);
     })
-    .catch(function(){
-      // Offline oswa erè — jis pouse done lokal
-      pushUserToSupabase(email);
+    .catch(function(error){
+      console.warn('[Konektem] Account sync failed:',error.message);
     });
-  } catch(e){}
-}
-
-function pushUserToSupabase(email){
-  var body = JSON.stringify({
-    email:       email,
-    bizname:     S.settings.bizname||'',
-    secteur:     S.settings.sector||'',
-    plan:        S.settings.plan||'trial',
-    status:      'active',
-    last_seen:   new Date().toISOString(),
-    trial_start: S.settings.trialStart||null,
-    premium_date: S.settings.premiumDate||null
-  });
-  // Upsert — kreye si pa egziste, mete a jou si egziste
-  fetch(SUPA_URL_APP+'/rest/v1/konektem_users?on_conflict=email', {
-    method: 'POST',
-    headers: {
-      'apikey':        SUPA_KEY_APP,
-      'Authorization': 'Bearer '+SUPA_KEY_APP,
-      'Content-Type':  'application/json',
-      'Prefer':        'resolution=merge-duplicates,return=minimal'
-    },
-    body: body
-  })
-  .then(function(r){
-    console.log('[Konektem] Sync user →', r.status, email);
-    if(!r.ok) r.text().then(function(t){ console.error('[Konektem] Sync error:', t); });
-    else {
-      // Sync done biznis toujou, pou admin platform la ka swiv activite yo
-      pushBizDataToSupabase(email);
-    }
-  })
-  .catch(function(err){
-    console.warn('[Konektem] Sync echwe (offline?):', err.message);
-  });
 }
 
 // ── Sync done biznis (atik, vant, kliyan) pou propriétaire ──
 // Stocke kòm JSONB nan konektem_data table
 function pushBizDataToSupabase(email){
-  if(!email) return;
+  if(!email||!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner') return;
   var bizData = {
     email:     email,
     biz_id:    S.settings.businessId || email,
@@ -1134,7 +1197,6 @@ function pushBizDataToSupabase(email){
     payroll:    JSON.stringify(S.payroll || []),
     retraits:   JSON.stringify(S.retraits || []),
     attendance: JSON.stringify(S.attendance || []),
-    owner_password: S.settings.ownerPassword || null,
     settings: JSON.stringify({
       bizname: S.settings.bizname || '',
       cashier: S.settings.cashier || '',
@@ -1145,32 +1207,19 @@ function pushBizDataToSupabase(email){
       minNetMargin: Number(S.settings.minNetMargin || 20),
       maxOwnerWithdrawalPct: Number(S.settings.maxOwnerWithdrawalPct || 30)
     }),
-    employees: JSON.stringify((S.employees || []).map(function(e){
-      return {
-        id: e.id,
-        name: e.name,
-        role: e.role,
-        tel: e.tel || '',
-        username: e.username || '',
-        password: e.password || '',
-        pin: e.pin || ''
-      };
-    })),
     updated_at: new Date().toISOString()
   };
-  fetch(SUPA_URL_APP + '/rest/v1/konektem_data', {
+  appSupabaseFetch(SUPA_URL_APP + '/rest/v1/konektem_data', {
     method: 'POST',
     headers: {
-      'apikey': SUPA_KEY_APP,
-      'Authorization': 'Bearer ' + SUPA_KEY_APP,
-      'Content-Type': 'application/json',
       'Prefer': 'resolution=merge-duplicates,return=minimal',
       'on_conflict': 'email'
     },
     body: JSON.stringify(bizData)
   })
-  .then(function(r){
-    console.log('[Konektem] BizData sync →', r.status);
+  .then(function(response){
+    if(!response.ok) throw new Error('Sync des données boutique refusée ('+response.status+').');
+    console.log('[Konektem] BizData sync →', response.status);
   })
   .catch(function(err){
     console.warn('[Konektem] BizData sync echwe:', err.message);
@@ -1180,14 +1229,9 @@ function pushBizDataToSupabase(email){
 // ── Tire done biznis depi Supabase ──
 // Rele sa lè propriétaire konekte sou nouvo aparèy
 function pullBizDataFromSupabase(email, onDone){
-  if(!email) return;
-  fetch(SUPA_URL_APP + '/rest/v1/konektem_data?email=eq.' + encodeURIComponent(email) + '&select=*', {
-    headers: {
-      'apikey': SUPA_KEY_APP,
-      'Authorization': 'Bearer ' + SUPA_KEY_APP
-    }
-  })
-  .then(function(r){ return r.json(); })
+  if(!email||!CURRENT_MEMBERSHIP||!['owner','manager'].includes(CURRENT_MEMBERSHIP.role)) return;
+  appSupabaseFetch(SUPA_URL_APP + '/rest/v1/konektem_data?biz_id=eq.' + encodeURIComponent(CURRENT_BIZ_ID) + '&select=*')
+  .then(function(r){if(!r.ok)throw new Error('Lecture des données boutique refusée ('+r.status+').');return r.json();})
   .then(function(data){
     if(!data || !data.length) { if(onDone) onDone(false); return; }
     var biz = data[0];
@@ -1206,7 +1250,6 @@ function pullBizDataFromSupabase(email, onDone){
         var payroll = JSON.parse(biz.payroll || '[]');
         var retraits = JSON.parse(biz.retraits || '[]');
         var attendance = JSON.parse(biz.attendance || '[]');
-        var employees = JSON.parse(biz.employees || '[]');
         var settings = biz.settings ? JSON.parse(biz.settings) : {};
         if(prods.length)   S.products   = prods;
         if(sales.length)   S.sales      = sales;
@@ -1218,7 +1261,6 @@ function pullBizDataFromSupabase(email, onDone){
         if(payroll.length)  S.payroll = payroll;
         if(retraits.length) S.retraits = retraits;
         if(attendance.length) S.attendance = attendance;
-        if(employees.length) S.employees = employees;
         if(settings.bizname) S.settings.bizname = settings.bizname;
         if(settings.cashier) S.settings.cashier = settings.cashier;
         if(settings.sector) S.settings.sector = settings.sector;
@@ -1227,7 +1269,6 @@ function pullBizDataFromSupabase(email, onDone){
         if(settings.language) S.settings.language = settings.language;
         if(settings.minNetMargin) S.settings.minNetMargin = Number(settings.minNetMargin);
         if(settings.maxOwnerWithdrawalPct) S.settings.maxOwnerWithdrawalPct = Number(settings.maxOwnerWithdrawalPct);
-        if(biz.owner_password) S.settings.ownerPassword = biz.owner_password;
         S.settings.lastBizSync = biz.updated_at;
         save();
         console.log('[Konektem] BizData pulled:', prods.length, 'prods,', sales.length, 'sales');
@@ -1258,54 +1299,71 @@ function getSyncEmail(){
 
 // Sove yon vant nan Supabase pou sync
 function syncSaleToCloud(sale){
-  var email = getSyncEmail();
   var bizId = getSyncId();
-  if(!email || !bizId) return;
-  fetch(SUPA_URL_APP+'/rest/v1/konektem_sales', {
+  if(!AUTH_USER_ID||!bizId||!CURRENT_MEMBERSHIP||!sale.syncPending) return Promise.resolve(false);
+  var payload={
+    id:sale.id,
+    business_id:bizId,
+    user_email:AUTH_USER_EMAIL,
+    cashier_user_id:AUTH_USER_ID,
+    cashier_name:CURRENT_MEMBERSHIP.name,
+    cashier:CURRENT_MEMBERSHIP.name,
+    cashier_role:CURRENT_MEMBERSHIP.role,
+    num:sale.num,
+    date:sale.date,
+    items:sale.items,
+    subtotal:sale.subtotal||0,
+    discount:sale.discount||0,
+    tax:sale.tax||0,
+    total:sale.total,
+    method:sale.method,
+    payment_method:sale.payment_method||null,
+    payment_reference:sale.payment_reference||null,
+    confirmed_by:sale.confirmed_by||null,
+    confirmed_at:sale.confirmed_at||null,
+    client_nom:sale.clientNom||null,
+    client_tel:sale.clientTel||null,
+    rendu:sale.rendu||0,
+    is_retour:sale.isRetour||false,
+    rembourse:sale.rembourse||false
+  };
+  return appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_sales', {
     method:'POST',
-    headers:{
-      'apikey':SUPA_KEY_APP,'Authorization':'Bearer '+SUPA_KEY_APP,
-      'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal',
-      'on_conflict':'id'
-    },
-    body: JSON.stringify({
-      id:          sale.id,
-      business_id: bizId,
-      user_email:  email,
-      num:         sale.num,
-      date:        sale.date,
-      items:       sale.items,
-      subtotal:    sale.subtotal||0,
-      discount:    sale.discount||0,
-      tax:         sale.tax||0,
-      total:       sale.total,
-      method:      sale.method,
-      payment_method: sale.payment_method || null,
-      payment_reference: sale.payment_reference || null,
-      confirmed_by: sale.confirmed_by || null,
-      confirmed_at: sale.confirmed_at || null,
-      cashier:     sale.cashier,
-      cashier_role:sale.cashierRole||'caissier',
-      client_nom:  sale.clientNom||null,
-      client_tel:  sale.clientTel||null,
-      rendu:       sale.rendu||0,
-      is_retour:   sale.isRetour||false,
-      rembourse:   sale.rembourse||false
-    })
+    headers:{'Prefer':'return=minimal'},
+    body:JSON.stringify(payload)
   })
-  .then(function(r){
-    console.log('[Sync] Vant sove cloud:', sale.num, '→', r.status);
+  .then(function(response){
+    if(response.status===409){
+      return appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_sales?id=eq.'
+        +encodeURIComponent(sale.id)+'&select=id,cashier_user_id')
+        .then(function(check){return check.ok?check.json():[];})
+        .then(function(rows){
+          if(!rows.some(function(row){return row.cashier_user_id===AUTH_USER_ID;}))
+            throw new Error('Une vente portant le même identifiant existe déjà.');
+          sale.syncPending=false;save();return true;
+        });
+    }
+    if(!response.ok) throw new Error('Enregistrement de la vente refusé ('+response.status+').');
+    sale.syncPending=false;
+    save();
+    console.log('[Sync] Vente enregistrée:',sale.num);
+    return true;
   })
-  .catch(function(err){
-    console.warn('[Sync] Vant echwe cloud:', err.message);
+  .catch(function(error){
+    console.warn('[Sync] Vente conservée en attente de synchronisation:',error.message);
+    return false;
   });
+}
+function flushPendingSales(){
+  (S.sales||[]).filter(function(sale){return sale.syncPending;}).forEach(syncSaleToCloud);
 }
 
 // Sync tout stock atik yo
 function syncProductsToCloud(){
   var email = getSyncEmail();
   var bizId = getSyncId();
-  if(!email || !bizId || !S.products.length) return;
+  if(!email || !bizId || !S.products.length || !CURRENT_MEMBERSHIP
+     || !['owner','manager'].includes(CURRENT_MEMBERSHIP.role)) return;
   var products = S.products.map(function(p){
     return {
       id:          p.id,
@@ -1323,16 +1381,18 @@ function syncProductsToCloud(){
       updated_at:  new Date().toISOString()
     };
   });
-  fetch(SUPA_URL_APP+'/rest/v1/konektem_products', {
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_products', {
     method:'POST',
     headers:{
-      'apikey':SUPA_KEY_APP,'Authorization':'Bearer '+SUPA_KEY_APP,
-      'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal',
+      'Prefer':'resolution=merge-duplicates,return=minimal',
       'on_conflict':'id'
     },
     body: JSON.stringify(products)
   })
-  .then(function(r){ console.log('[Sync] Stock cloud:', r.status, products.length, 'atik'); })
+  .then(function(response){
+    if(!response.ok) throw new Error('Synchronisation du stock refusée ('+response.status+').');
+    console.log('[Sync] Stock cloud:',products.length,'articles');
+  })
   .catch(function(err){ console.warn('[Sync] Stock echwe:', err.message); });
 }
 
@@ -1343,19 +1403,17 @@ function pullFromCloud(){
   if(!email || !bizId) return;
   // Tire vant 30 dènye jou
   var since = new Date(Date.now()-30*86400000).toISOString();
-  fetch(SUPA_URL_APP+'/rest/v1/konektem_sales?business_id=eq.'+encodeURIComponent(bizId)+'&date=gte.'+since+'&order=date.desc&limit=500',{
-    headers:{'apikey':SUPA_KEY_APP,'Authorization':'Bearer '+SUPA_KEY_APP}
-  })
-  .then(function(r){ return r.json(); })
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_sales?business_id=eq.'+encodeURIComponent(bizId)+'&date=gte.'+since+'&order=date.desc&limit=500')
+  .then(function(r){if(!r.ok)throw new Error('Lecture des ventes refusée ('+r.status+').');return r.json();})
   .then(function(cloudSales){
-    if(!Array.isArray(cloudSales)||!cloudSales.length) return;
-    // Merge: ajoute vant ki pa nan lokal
-    var localIds = new Set(S.sales.map(function(s){ return s.id; }));
-    var newSales = cloudSales.filter(function(cs){ return !localIds.has(cs.id); });
-    if(!newSales.length) return;
-    // Konvèti fòma cloud → lokal
-    var converted = newSales.map(function(cs){
-      return {
+    if(!Array.isArray(cloudSales)) return;
+    var localById=new Map(S.sales.map(function(sale){return [sale.id,sale];}));
+    var newCount=0;
+    cloudSales.forEach(function(cs){
+      var existing=localById.get(cs.id);
+      if(existing&&existing.syncPending) return;
+      if(!existing) newCount++;
+      var converted={
         id:cs.id, num:cs.num, date:cs.date,
         items:cs.items||[], subtotal:cs.subtotal||0,
         discount:cs.discount||0, tax:cs.tax||0,
@@ -1365,26 +1423,25 @@ function pullFromCloud(){
         confirmed_by:cs.confirmed_by||null,
         confirmed_at:cs.confirmed_at||null,
         cashier:cs.cashier, cashierRole:cs.cashier_role,
+        cashierUserId:cs.cashier_user_id,cashierName:cs.cashier_name,
         clientNom:cs.client_nom, clientTel:cs.client_tel,
         rendu:cs.rendu||0, isRetour:cs.is_retour||false,
-        rembourse:cs.rembourse||false, locked:true
+        rembourse:cs.rembourse||false, locked:true,syncPending:false
       };
+      if(existing) Object.assign(existing,converted);
+      else S.sales.push(converted);
     });
-    S.sales = S.sales.concat(converted);
     S.sales.sort(function(a,b){ return new Date(b.date)-new Date(a.date); });
     save();
     if(document.getElementById('view-recu').classList.contains('on')) renderRecu();
     if(document.getElementById('view-backoffice').classList.contains('on')) renderBO();
-    console.log('[Sync] '+newSales.length+' nouvo vant tire depi cloud');
-    if(newSales.length>0) notif('📥 '+newSales.length+' vant sync depi lòt aparèy','inf');
+    if(newCount) notif('📥 '+newCount+' vente(s) synchronisée(s)','inf');
   })
   .catch(function(err){ console.warn('[Sync] Pull echwe:', err.message); });
 
   // Tire stock atik tou
-  fetch(SUPA_URL_APP+'/rest/v1/konektem_products?business_id=eq.'+encodeURIComponent(bizId),{
-    headers:{'apikey':SUPA_KEY_APP,'Authorization':'Bearer '+SUPA_KEY_APP}
-  })
-  .then(function(r){ return r.json(); })
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_products?business_id=eq.'+encodeURIComponent(bizId))
+  .then(function(r){if(!r.ok)throw new Error('Lecture du stock refusée ('+r.status+').');return r.json();})
   .then(function(cloudProds){
     if(!Array.isArray(cloudProds)||!cloudProds.length) return;
     // Mete a jou stock lokal sèlman (pa ekrase done lokal konplè)
@@ -1396,8 +1453,74 @@ function pullFromCloud(){
     if(document.getElementById('view-pos').style.display!=='none') renderProds();
     console.log('[Sync] Stock mete a jou depi cloud');
   })
-  .catch(function(){});
+  .catch(function(error){console.warn('[Sync] Stock pull failed:',error.message);});
+  pullCustomersFromCloud();
+  flushPendingSales();
+  flushPendingCustomers();
 }
+
+function customerPayload(client){
+  return {
+    business_id:CURRENT_BIZ_ID,
+    name:client.name,
+    phone:client.tel||'',
+    address:client.addr||null,
+    notes:client.note||null,
+    created_by:AUTH_USER_ID,
+    updated_by:AUTH_USER_ID
+  };
+}
+function syncCustomerToCloud(client){
+  if(!CURRENT_MEMBERSHIP||!['owner','manager'].includes(CURRENT_MEMBERSHIP.role))
+    return Promise.reject(new Error('Accès refusé.'));
+  var url=SUPA_URL_APP+'/rest/v1/customers';
+  var options={method:'POST',headers:{'Prefer':'return=representation'},body:JSON.stringify(customerPayload(client))};
+  if(client.cloudId){
+    url+='?id=eq.'+encodeURIComponent(client.cloudId)+'&business_id=eq.'+encodeURIComponent(CURRENT_BIZ_ID);
+    options.method='PATCH';
+    options.headers.Prefer='return=representation';
+  }
+  return appSupabaseFetch(url,options).then(function(response){
+    if(!response.ok)throw new Error('Synchronisation du client refusée ('+response.status+').');
+    return response.json();
+  }).then(function(rows){
+    if(!client.cloudId&&(!Array.isArray(rows)||!rows[0]||rows[0].id==null))
+      throw new Error('Le serveur n’a pas retourné l’identifiant du client.');
+    if(!client.cloudId)client.cloudId=String(rows[0].id);
+    client.syncPending=false;
+    save();
+    return client;
+  });
+}
+function flushPendingCustomers(){
+  (S.clients||[]).filter(function(client){return client.syncPending;}).forEach(function(client){
+    syncCustomerToCloud(client).catch(function(error){console.warn('[Sync] Client en attente:',error.message);});
+  });
+}
+function pullCustomersFromCloud(){
+  if(!can('clients')||!CURRENT_BIZ_ID)return;
+  var url=SUPA_URL_APP+'/rest/v1/customers?select=id,name,phone,address,notes,business_id'
+    +'&business_id=eq.'+encodeURIComponent(CURRENT_BIZ_ID)+'&order=id.asc';
+  appSupabaseFetch(url).then(function(response){
+    if(!response.ok)throw new Error('Lecture des clients refusée ('+response.status+').');
+    return response.json();
+  }).then(function(rows){
+    if(!Array.isArray(rows))return;
+    rows.forEach(function(row){
+      var existing=(S.clients||[]).find(function(client){
+        return client.cloudId===String(row.id)||client.id==='cloud-'+row.id;
+      });
+      if(existing&&existing.syncPending)return;
+      var client={id:existing?existing.id:'cloud-'+row.id,cloudId:String(row.id),
+        name:row.name,tel:row.phone||'',addr:row.address||'',note:row.notes||'',syncPending:false};
+      if(existing)Object.assign(existing,client);
+      else S.clients.push(client);
+    });
+    save();
+    if(document.getElementById('view-clients')&&document.getElementById('view-clients').classList.contains('on'))renderClients();
+  }).catch(function(error){console.warn('[Sync] Clients indisponibles:',error.message);});
+}
+window.addEventListener('online',function(){flushPendingSales();flushPendingCustomers();});
 
 function showRenewalWall(plan){
   if(document.getElementById('renewal-wall')) return;
@@ -1555,14 +1678,7 @@ function startApp(){
   setTimeout(checkLowStockNotif, 3000);
   setTimeout(fetchExchangeRate, 1000);
   renderCatBar(); renderProds(); showView('vente');
-  // Afficher l'écran de sélection caissier si activé
-  // Toujou montre ekran login si gen enpwaye — obligatwa
-  if((S.employees||[]).length > 0){
-    showLoginScreen();
-  } else {
-    // Pa gen enpwaye — propriétaire dirèk ak tout aksè
-    applyRoleRestrictions('proprio');
-  }
+  applyRoleRestrictions(roleToUiRole(CURRENT_MEMBERSHIP.role));
   var s=S.settings.sector;
   if(s==='restaurant') document.getElementById('f-resto').style.display='block';
   if(s==='pharmacie'){ document.getElementById('f-pharma').style.display='block'; document.getElementById('pharma-tab').style.display='block'; }
@@ -1583,9 +1699,7 @@ function checkSupportReplies(){
   if(!email) return;
   var key = 'konektem_last_support_reply_' + email;
   var lastSeen = localStorage.getItem(key) || '';
-  fetch(SUPA_URL_APP + '/rest/v1/konektem_support?email=eq.' + encodeURIComponent(email) + '&admin_reply=not.is.null&order=replied_at.desc&limit=10', {
-    headers:{'apikey':SUPA_KEY_APP,'Authorization':'Bearer '+SUPA_KEY_APP}
-  })
+  appSupabaseFetch(SUPA_URL_APP + '/rest/v1/konektem_support?email=eq.' + encodeURIComponent(email) + '&admin_reply=not.is.null&order=replied_at.desc&limit=10')
   .then(function(response){ if(!response.ok) throw new Error('Support reply '+response.status); return response.json(); })
   .then(function(tickets){
     if(!Array.isArray(tickets) || !tickets.length) return;
@@ -1688,16 +1802,6 @@ function startAttendanceLog(name, role, action){
   return entry;
 }
 
-function startEmployeeAttendance(name, role){
-  if(!name) return null;
-  return startAttendanceLog(name, role, 'in');
-}
-
-function endEmployeeAttendance(name, role){
-  if(!name) return null;
-  return startAttendanceLog(name, role, 'out');
-}
-
 function renderDashboard(){
   var grid = document.getElementById('dashboard-grid');
   var feed = document.getElementById('dashboard-feed');
@@ -1715,7 +1819,6 @@ function renderDashboard(){
   var revenuToday = salesToday.reduce(function(sum, s){ return sum + (Number(s.total) || 0); }, 0);
   var stockFaible = (S.products || []).filter(function(p){ return Number(p.stock || 0) <= Number(p.lowStock || 5); }).length;
   var totalClients = (S.clients || []).length;
-  var totalEmployees = (S.employees || []).length;
   var cards = isOwner ? [
     {label:'Revenu total', value:fmt(revenuTotal), sub:'Tous les ventes enregistrées', cls:'green'},
     {label:'Ventes aujourd\'hui', value:fmt(revenuToday), sub:salesToday.length+' transactions', cls:'blue'},
@@ -1764,8 +1867,13 @@ function renderDashboard(){
 }
 
 function showView(v){
-  if(v==='finance' && !can('finance')){ notif('Aksè finans rezève pou gérant ak propriétaire','err'); return; }
-  if(v==='payment-methods' && !can('settings')){ notif('Aksè sa a rezève pou propriétaire boutique','err'); return; }
+  var viewPermissions={
+    dashboard:'backoffice',
+    articles:'articles',clients:'clients',integration:'articles',employes:'employes',
+    fournisseurs:'fournisseurs',monplan:'settings',backup:'settings',settings:'settings',
+    'payment-methods':'settings',fonctionnalites:'settings',backoffice:'backoffice',finance:'finance'
+  };
+  if(viewPermissions[v]&&!can(viewPermissions[v])){notif('Accès refusé pour votre rôle.','err');return;}
   boOpen=false;
   if(document.getElementById('bo-btn')) document.getElementById('bo-btn').classList.remove('on');
   var views=['dashboard','articles','recu','tickets','clients','integration','employes','fournisseurs','monplan','backup','settings','payment-methods','fonctionnalites','backoffice','finance'];
@@ -2331,6 +2439,8 @@ function checkout(method, montantRecu, rendu, clientInfo, paymentDetails){
     id:uid(), num:S.sales.length+1, date:new Date().toISOString(),
     items:S.cart.slice(), subtotal:sub, discount:disc, tax:tax, total:total,
     method:method, cashier:S.settings.cashier||'Caissier',
+    cashierUserId:AUTH_USER_ID,cashierName:CURRENT_MEMBERSHIP?CURRENT_MEMBERSHIP.name:'',
+    cashierRole:CURRENT_MEMBERSHIP?CURRENT_MEMBERSHIP.role:'',syncPending:true,
     payment_method:paymentKind==='other'?null:paymentKind,
     payment_reference:paymentDetails&&paymentDetails.reference||null,
     confirmed_by:paymentKind!=='other'?(S.settings.cashier||'Caissier'):null,
@@ -2414,6 +2524,7 @@ function renderInv(){
   }).join('');
 }
 function openProdMod(id){
+  if(!can('articles')){notif('Accès refusé.','err');return;}
   if(!id&&!checkArticleLimit()) return;
   S.editProd=id||null; S.curImg='';
   var sel=document.getElementById('fcat');
@@ -2446,6 +2557,7 @@ function openProdMod(id){
   document.getElementById('prodMov').classList.add('show');
 }
 function saveProd(){
+  if(!can('articles')){notif('Accès refusé.','err');return;}
   var name=document.getElementById('fn').value.trim();
   var price=parseFloat(document.getElementById('fp').value);
   if(!name||isNaN(price)){notif('Nom et prix obligatoires !','err');return;}
@@ -2474,9 +2586,15 @@ function saveProd(){
   }
 }
 function delProd(id){
+  if(!can('articles')){notif('Accès refusé.','err');return;}
   if(!confirm('Supprimer cet article ?'))return;
-  S.products=S.products.filter(function(x){return x.id!==id;});
-  save();renderInv();renderProds();notif('🗑️ Article supprimé');
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_products?id=eq.'+encodeURIComponent(id)
+    +'&business_id=eq.'+encodeURIComponent(CURRENT_BIZ_ID),{method:'DELETE'})
+  .then(function(response){
+    if(!response.ok)throw new Error('Suppression refusée ('+response.status+').');
+    S.products=S.products.filter(function(product){return product.id!==id;});
+    save();renderInv();renderProds();notif('🗑️ Article supprimé','ok');
+  }).catch(function(error){notif('❌ '+error.message,'err');});
 }
 // ── IMAGEKIT CONFIG ──
 
@@ -2733,6 +2851,7 @@ function renderRecu(){
 // FONKSYON FOURNISSEURS
 // ══════════════════════════════════════════════════
 function openFournisseurModal(id){
+  if(!can('fournisseurs')){notif('Accès refusé.','err');return;}
   S.editFourn = id || null;
   var fourn = id ? (S.fournisseurs||[]).find(function(f){return f.id===id;}) : null;
   var old2 = document.getElementById('fourn-mov');
@@ -2768,6 +2887,7 @@ function openFournisseurModal(id){
 }
 
 function saveFournisseur(){
+  if(!can('fournisseurs')){notif('Accès refusé.','err');return;}
   var nom=(document.getElementById('fn-nom')||{}).value||'';
   nom=nom.trim();
   if(!nom){notif('Nom obligatoire','err');return;}
@@ -2823,25 +2943,27 @@ function renderFournisseurs(){
 
 // ── PÈMISYON PAR ROLE ──
 var ROLE_PERMS = {
-  caissier:{ vente:true,panier:true,moncash:true,articles:false,backoffice:false,finance:false,employes:false,fournisseurs:false,settings:false,import:false,remboursement:true,clients:false,export:false,supprime_vente:false },
-  vendeur:{ vente:true,panier:true,moncash:true,articles:false,backoffice:false,finance:false,employes:false,fournisseurs:false,settings:false,import:false,remboursement:true,clients:true,export:false,supprime_vente:false },
+  caissier:{ vente:true,panier:true,moncash:true,articles:false,backoffice:false,finance:false,employes:false,fournisseurs:false,settings:false,import:false,remboursement:false,clients:true,export:false,supprime_vente:false },
+  vendeur:{ vente:true,panier:true,moncash:true,articles:false,backoffice:false,finance:false,employes:false,fournisseurs:false,settings:false,import:false,remboursement:false,clients:false,export:false,supprime_vente:false },
   gerant:{ vente:true,panier:true,moncash:true,articles:true,backoffice:true,finance:true,employes:false,fournisseurs:true,settings:false,import:true,remboursement:true,clients:true,export:true,supprime_vente:false },
   proprio:{ vente:true,panier:true,moncash:true,articles:true,backoffice:true,finance:true,employes:true,fournisseurs:true,settings:true,import:true,remboursement:true,clients:true,export:true,supprime_vente:true }
 };
-var CURRENT_PERMS = Object.assign({}, ROLE_PERMS.proprio);
-var CURRENT_ROLE  = 'proprio';
-var SESSION_OPEN_TIME = null;
+var CURRENT_PERMS = Object.assign({}, ROLE_PERMS.caissier);
+var CURRENT_ROLE  = 'caissier';
 function can(perm){ return CURRENT_PERMS[perm] === true; }
 
 function getRoleLabel(role){
-  return role==='proprio'?'👑 Propriétaire Boutique':role==='gerant'?'👔 Gérant Boutique':role==='vendeur'?'🛍️ Vendeur Boutique':'🧾 Employé de Caisse';
+  return role==='proprio'||role==='owner'?'👑 Propriétaire Boutique'
+    :role==='gerant'||role==='manager'?'👔 Gérant Boutique'
+    :role==='vendeur'||role==='seller'?'🛍️ Vendeur Boutique':'🧾 Employé de Caisse';
 }
 
 function applyRoleRestrictions(role){
+  if(!ROLE_PERMS[role]) role='caissier';
   CURRENT_ROLE  = role;
-  CURRENT_PERMS = Object.assign({}, ROLE_PERMS[role] || ROLE_PERMS.proprio);
+  CURRENT_PERMS = Object.assign({}, ROLE_PERMS[role]);
   var sbMap = {
-    'dashboard':true,
+    'dashboard':can('backoffice'),
     'vente':true,'recu':true,'tickets':true,
     'clients':can('clients'),'articles':can('articles'),
     'backoffice':can('backoffice'),'finance':can('finance'),'employes':can('employes'),
@@ -2858,379 +2980,127 @@ function applyRoleRestrictions(role){
   });
   var boBtn = document.getElementById('bo-btn');
   if(boBtn) boBtn.style.display = can('backoffice') ? '' : 'none';
+  var clientAddBtn=document.getElementById('client-add-btn');
+  if(clientAddBtn)clientAddBtn.style.display=can('articles')?'':'none';
   var rembBtn = document.getElementById('sb-rembours');
   if(rembBtn) rembBtn.style.display = can('remboursement') ? '' : 'none';
-  if(role==='caissier') showView('dashboard');
   updatePaymentMethodButtons();
   var pill = document.querySelector('.cashier-pill');
   if(pill) pill.textContent = (S.settings.cashier||'') + ' · ' + getRoleLabel(role);
   renderDashboard();
 }
 
-function logSessionEvent(type, name, role, time){
-  if(!S.sessionLogs) S.sessionLogs=[];
-  S.sessionLogs.unshift({type:type,name:name,role:role,time:time,date:new Date().toISOString()});
-  if(S.sessionLogs.length>100) S.sessionLogs.pop();
-  save();
-}
-
-function showLoginScreen(){
-  var emps = S.employees||[];
-  var ls   = document.getElementById('login-screen');
-  var list = document.getElementById('cashier-list');
-  var bizEl= document.getElementById('login-biz-name');
-  if(bizEl) bizEl.textContent = (S.settings.bizname||'Konektem') + " — Qui travaille aujourd'hui ?";
-  if(!emps.length) return;
-  list.innerHTML = emps.map(function(e){
-    var init = e.name.charAt(0).toUpperCase();
-    var roleLabel = getRoleLabel(e.role||'caissier');
-    var statusIcon = (e.password && String(e.password).length) ? '🔑' : (e.pin && e.pin.length===4 ? '🔐' : '⚠️');
-    return '<button class="cashier-btn" data-empname="'+encodeURIComponent(e.name)+'" onclick="loginAs(decodeURIComponent(this.dataset.empname))">'
-      +'<div class="cav">'+init+'</div>'
-      +'<div class="cn"><span>'+e.name+'</span><span class="cr">'+roleLabel+' '+statusIcon+'</span></div>'
-      +'<span class="arrow">›</span></button>';
-  }).join('');
-  var skipBtn = document.getElementById('skip-login-btn');
-  if(skipBtn) skipBtn.style.display = emps.length>0 ? 'none' : '';
-  ls.classList.remove('hidden');
-}
-
-function authenticateEmployee(emp, onSuccess){
-  if(emp && emp.password && String(emp.password).length > 0){
-    var old = document.getElementById('emp-pass-modal');
-    if(old) old.remove();
-    var mov = document.createElement('div');
-    mov.id = 'emp-pass-modal';
-    mov.style.cssText = 'position:fixed;inset:0;z-index:2500;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:20px;';
-    var box = document.createElement('div');
-    box.style.cssText = 'background:var(--surface);border:1px solid var(--border2);border-radius:16px;padding:26px;width:100%;max-width:360px;';
-    box.innerHTML = '<div style="text-align:center; margin-bottom:14px;">'
-      + '<div style="width:52px;height:52px;border-radius:50%;background:var(--accent-l);display:flex;align-items:center;justify-content:center;font-size:25px;margin:0 auto 10px;">🔑</div>'
-      + '<div style="font-size:18px;font-weight:800;">'+emp.name+'</div>'
-      + '<div style="font-size:12px;color:var(--text3);margin-top:4px;">'+getRoleLabel(emp.role||'caissier')+'</div>'
-      + '</div>'
-      + '<div style="display:flex;flex-direction:column;gap:10px;">'
-      + '<div><label style="display:block;font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;">Utilisateur</label><input id="emp-login-user" value="'+(emp.username||'')+'" style="width:100%;padding:11px;border:1.5px solid var(--border2);border-radius:8px;background:var(--bg);color:var(--text);outline:none;" /></div>'
-      + '<div><label style="display:block;font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;">Mot de passe</label><input id="emp-login-pass" type="password" placeholder="••••••••" style="width:100%;padding:11px;border:1.5px solid var(--border2);border-radius:8px;background:var(--bg);color:var(--text);outline:none;" onkeydown="if(event.key===\'Enter\') document.getElementById(\'emp-login-confirm\').click();" /></div>'
-      + '</div>'
-      + '<div id="emp-login-err" style="min-height:18px;color:var(--red);font-size:12px;margin-top:8px;"></div>'
-      + '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">'
-      + '<button type="button" style="padding:9px 12px;border:1px solid var(--border2);background:transparent;border-radius:8px;cursor:pointer;">Annuler</button>'
-      + '<button id="emp-login-confirm" type="button" style="padding:9px 14px;border:none;border-radius:8px;background:var(--accent);color:#fff;font-weight:800;cursor:pointer;">Accéder</button>'
-      + '</div>';
-    box.querySelectorAll('button')[0].onclick = function(){ mov.remove(); };
-    box.querySelector('#emp-login-confirm').onclick = function(){
-      var user = document.getElementById('emp-login-user').value.trim();
-      var pass = document.getElementById('emp-login-pass').value;
-      var err  = document.getElementById('emp-login-err');
-      if(!user || !pass){ err.textContent = 'Utilisateur et mot de passe obligatoires.'; return; }
-      if(String(user).toLowerCase() !== String(emp.username||'').toLowerCase() || String(pass) !== String(emp.password||'')){
-        err.textContent = 'Identifiants incorrects.';
-        return;
-      }
-      mov.remove();
-      onSuccess();
-    };
-    mov.appendChild(box);
-    document.body.appendChild(mov);
-    setTimeout(function(){ var i = document.getElementById('emp-login-pass'); if(i) i.focus(); }, 150);
-    return;
-  }
-  showPinModal(emp, onSuccess);
-}
-
-function loginAs(name){
-  var emp = (S.employees||[]).find(function(e){ return e.name===name; });
-  if(!emp){ notif('Enpwaye pa jwenn','err'); return; }
-  if((emp.role||'caissier') === 'proprio'){
-    notif('👑 Seul le propriétaire de la boutique peut utiliser le rôle Propriétaire.','err');
-    return;
-  }
-  authenticateEmployee(emp, function(){
-    var role = emp.role || 'caissier';
-    S.settings.cashier = emp.name;
-    CURRENT_ROLE  = role;
-    CURRENT_PERMS = Object.assign({}, ROLE_PERMS[role]||ROLE_PERMS.caissier);
-    startEmployeeAttendance(emp.name, role);
-    save(); updateTopbar(); applyRoleRestrictions(role);
-    SESSION_OPEN_TIME = new Date();
-    var now = SESSION_OPEN_TIME.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
-    logSessionEvent('open', emp.name, role, now);
-    document.getElementById('login-screen').classList.add('hidden');
-    if(role === 'proprio'){ showView('dashboard'); }
-    notif('👋 Bonjou '+emp.name+' — '+getRoleLabel(role),'ok');
-  });
-}
-
-function showPinModal(emp, onSuccess){
-  var old = document.getElementById('pin-modal'); if(old) old.remove();
-  var mov = document.createElement('div');
-  mov.id = 'pin-modal';
-  mov.style.cssText='position:fixed;inset:0;z-index:2500;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:20px;';
-  var box = document.createElement('div');
-  box.style.cssText='background:var(--surface);border:1px solid var(--border2);border-radius:16px;padding:28px;width:100%;max-width:300px;text-align:center;';
-  var init = emp.name.charAt(0).toUpperCase();
-  box.innerHTML='<div style="width:52px;height:52px;border-radius:50%;background:var(--accent-l);border:2px solid var(--accent);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;color:var(--accent);margin:0 auto 10px;">'+init+'</div>'
-    +'<div style="font-size:17px;font-weight:800;margin-bottom:4px;">'+emp.name+'</div>'
-    +'<div style="font-size:12px;color:var(--text3);margin-bottom:16px;">'+getRoleLabel(emp.role)+'</div>'
-    +'<div id="pin-dots" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;">'
-    +'<div style="width:14px;height:14px;border-radius:50%;border:2px solid var(--border2);background:transparent;" id="pd0"></div>'
-    +'<div style="width:14px;height:14px;border-radius:50%;border:2px solid var(--border2);background:transparent;" id="pd1"></div>'
-    +'<div style="width:14px;height:14px;border-radius:50%;border:2px solid var(--border2);background:transparent;" id="pd2"></div>'
-    +'<div style="width:14px;height:14px;border-radius:50%;border:2px solid var(--border2);background:transparent;" id="pd3"></div>'
-    +'</div>'
-    +'<div id="pin-pad" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:200px;margin:0 auto 12px;"></div>'
-    +'<div id="pin-err" style="font-size:12px;color:var(--red);min-height:18px;"></div>';
-  var cancelBtn = document.createElement('button');
-  cancelBtn.style.cssText='margin-top:8px;background:none;border:none;color:var(--text3);font-size:12px;cursor:pointer;';
-  cancelBtn.textContent='Annuler';
-  cancelBtn.onclick=function(){ mov.remove(); };
-  box.appendChild(cancelBtn);
-  mov.appendChild(box);
-  document.body.appendChild(mov);
-  var entered='';
-  var pad=document.getElementById('pin-pad');
-  [1,2,3,4,5,6,7,8,9,'',0,'⌫'].forEach(function(n){
-    var btn=document.createElement('button');
-    btn.style.cssText='padding:14px;border-radius:10px;border:1.5px solid var(--border2);background:var(--bg);color:var(--text);font-size:18px;font-weight:700;cursor:pointer;';
-    btn.textContent=n;
-    if(n===''){btn.style.visibility='hidden';pad.appendChild(btn);return;}
-    btn.onclick=function(){
-      if(n==='⌫') entered=entered.slice(0,-1);
-      else if(entered.length<4) entered+=n;
-      for(var i=0;i<4;i++){var d=document.getElementById('pd'+i);if(d)d.style.background=i<entered.length?'var(--accent)':'transparent';}
-      if(entered.length===4){
-        if(entered===String(emp.pin)){mov.remove();onSuccess();}
-        else{
-          document.getElementById('pin-err').textContent='❌ PIN inkòrèk';
-          entered='';
-          for(var i=0;i<4;i++){var d=document.getElementById('pd'+i);if(d)d.style.background='transparent';}
-        }
-      } else { document.getElementById('pin-err').textContent=''; }
-    };
-    pad.appendChild(btn);
-  });
-}
-
-function showSetPinModal(emp){
-  var mov=document.createElement('div'); mov.className='mov show'; mov.id='setpin-modal';
-  var box=document.createElement('div'); box.className='modal'; box.style.maxWidth='340px'; box.style.textAlign='center';
-  box.innerHTML='<h3>⚠️ PIN manke — '+emp.name+'</h3>'
-    +'<div style="font-size:13px;color:var(--text2);margin:10px 0 16px;line-height:1.6;">Kreye yon PIN 4 chif pou li konekte.</div>'
-    +'<input id="setpin-inp" type="password" maxlength="4" inputmode="numeric" placeholder="4 chiffres" style="width:100%;padding:11px;font-size:20px;text-align:center;letter-spacing:8px;border:2px solid var(--accent);border-radius:8px;background:var(--bg);color:var(--text);outline:none;">';
-  var footer=document.createElement('div'); footer.className='mfooter';
-  var btnC=document.createElement('button'); btnC.className='btn-cancel'; btnC.textContent='Annuler'; btnC.onclick=function(){mov.remove();};
-  var btnS=document.createElement('button'); btnS.className='btn-g'; btnS.textContent='💾 Sauvegarder';
-  btnS.onclick=function(){
-    var pin=document.getElementById('setpin-inp').value.trim();
-    if(pin.length!==4||isNaN(pin)){notif('PIN 4 chif obligatwa','err');return;}
-    var empObj=(S.employees||[]).find(function(e){return e.name===emp.name;});
-    if(empObj){empObj.pin=pin;save();}
-    mov.remove();
-    showPinModal(Object.assign({},emp,{pin:pin}),function(){
-      S.settings.cashier=emp.name; save(); updateTopbar();
-      applyRoleRestrictions(emp.role||'caissier');
-      SESSION_OPEN_TIME=new Date();
-      var now=SESSION_OPEN_TIME.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
-      logSessionEvent('open',emp.name,emp.role,now);
-      document.getElementById('login-screen').classList.add('hidden');
-      notif('👋 Bonjou '+emp.name+'!','ok');
-    });
-  };
-  footer.appendChild(btnC); footer.appendChild(btnS);
-  box.appendChild(footer); mov.appendChild(box); document.body.appendChild(mov);
-  setTimeout(function(){var i=document.getElementById('setpin-inp');if(i)i.focus();},100);
-}
-
-function fermerSession(){
-  if(!SESSION_OPEN_TIME){notif('Aucune session ouverte','err');return;}
-  var now=new Date();
-  var dur=Math.round((now-SESSION_OPEN_TIME)/60000);
-  var cashier=S.settings.cashier||'Caissier';
-  var nowTxt=now.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
-  var sessionSales=S.sales.filter(function(s){return new Date(s.date)>=SESSION_OPEN_TIME;});
-  var totalSes=sessionSales.reduce(function(a,s){return a+s.total;},0);
-  logSessionEvent('close',cashier,CURRENT_ROLE,nowTxt);
-  endEmployeeAttendance(cashier, CURRENT_ROLE);
-  SESSION_OPEN_TIME=null;
-  notif('🏁 Sesyon '+cashier+' fèmen — '+dur+'min · '+sessionSales.length+' vant · '+fmt(totalSes),'ok');
-  applyRoleRestrictions('proprio');
-  S.settings.cashier=S.settings.bizname||'Caissier';
-  save(); updateTopbar();
-  if((S.employees||[]).length>0) showLoginScreen();
-}
-
-function skipLogin(){
-  if((S.employees||[]).length>0){notif('Seleksyone enpwaye epi antre PIN ou','err');return;}
-  applyRoleRestrictions('proprio');
-  document.getElementById('login-screen').classList.add('hidden');
-}
-
-function getOwnerPasswordValue(){
-  var saved = S && S.settings && S.settings.ownerPassword;
-  if(typeof saved === 'string') saved = saved.trim();
-  return saved || 'RIVAYO2025';
-}
-
-function showOwnerLogin(){
-  var mov=document.getElementById('ownerLoginMov');
-  if(!mov)return;
-  mov.style.zIndex='1100'; mov.style.display='flex'; mov.classList.add('show');
-  setTimeout(function(){var i=document.getElementById('owner-pw-inp');if(i){i.value='';i.focus();}var e=document.getElementById('owner-pw-err');if(e)e.textContent='';},100);
-}
-
-function checkOwnerPassword(){
-  var inp=document.getElementById('owner-pw-inp');
-  var errEl=document.getElementById('owner-pw-err');
-  var entered=inp?inp.value.trim():'';
-  var savedOwnerPw = S && S.settings && S.settings.ownerPassword ? String(S.settings.ownerPassword).trim() : '';
-  var ownerPw = savedOwnerPw || 'RIVAYO2025';
-  if(entered===ownerPw){
-    var mov=document.getElementById('ownerLoginMov');
-    if(mov){mov.style.display='none';mov.classList.remove('show');}
-    var ls=document.getElementById('login-screen');
-    if(ls)ls.classList.add('hidden');
-    S.settings.cashier=S.settings.bizname||'Propriétaire';
-    CURRENT_ROLE='proprio'; CURRENT_PERMS=Object.assign({},ROLE_PERMS.proprio);
-    save(); updateTopbar(); applyRoleRestrictions('proprio');
-    SESSION_OPEN_TIME=new Date();
-    notif('👑 Bonjou Propriétaire — Tout aksè!','ok');
-  } else {
-    if(errEl) errEl.textContent='❌ Mot de passe incorrect';
-    if(inp){inp.value='';inp.focus();}
-  }
-}
-
 function quitterSession(){
   closeSb();
-  var url=window.location.href;
-  if(url.indexOf('app')!==-1){var base=url.substring(0,url.lastIndexOf('/')+1);window.location.href=base+'index.html';}
-  else window.location.href='/';
+  clearAuthSession();
+  localStorage.removeItem('konektem_membership');
+  window.location.replace('index.html');
 }
 
-function changerCaissier(){
-  closeSb();
-  if((S.employees||[]).length>0) showLoginScreen();
-  else{var name=prompt('Entrez le nom du caissier :');if(name&&name.trim()){S.settings.cashier=name.trim();save();updateTopbar();notif('👋 Bonjour '+name.trim()+'!','ok');}}
-}
-
-// ── EMPLOYÉS ──
-function toggleEmployeePasswordView(){
-  var pwd = document.getElementById('emp-password');
-  if(!pwd) return;
-  var btn = event && event.currentTarget ? event.currentTarget : null;
-  if(pwd.type === 'password'){
-    pwd.type = 'text';
-    if(btn) btn.textContent = 'Cacher';
-  } else {
-    pwd.type = 'password';
-    if(btn) btn.textContent = 'Voir';
+// ── ÉQUIPE ──
+function callTeamAdmin(payload){
+  if(!can('employes')||!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner'){
+    return Promise.reject(new Error('Seul le propriétaire peut gérer l’équipe.'));
   }
-}
-
-function onEmpRoleChange(){
-  var roleEl=document.getElementById('emp-role'); if(!roleEl)return;
-  var role=roleEl.value;
-  var PERMS={
-    caissier:{vente:'✅',articles:'❌',backoffice:'❌',employes:'❌',settings:'❌',remboursement:'✅',clients:'❌',export:'❌'},
-    vendeur:{vente:'✅',articles:'❌',backoffice:'❌',employes:'❌',settings:'❌',remboursement:'✅',clients:'✅',export:'❌'},
-    gerant:{vente:'✅',articles:'✅',backoffice:'✅',employes:'❌',settings:'❌',remboursement:'✅',clients:'✅',export:'✅'},
-    proprio:{vente:'✅',articles:'✅',backoffice:'✅',employes:'✅',settings:'✅',remboursement:'✅',clients:'✅',export:'✅'}
-  };
-  var labels={vente:'Caisse/Ventes',articles:'Articles',backoffice:'Back Office',employes:'Équipe',settings:'Paramètres',remboursement:'Remboursement',clients:'Clients',export:'Export CSV'};
-  var p=PERMS[role]||PERMS.caissier;
-  var box=document.getElementById('emp-perms-list'); if(!box)return;
-  box.innerHTML=Object.keys(labels).map(function(k){
-    var ok=p[k]==='✅';
-    return '<div style="display:flex;align-items:center;gap:5px;padding:3px 6px;border-radius:5px;background:'+(ok?'rgba(34,197,94,.08)':'rgba(239,68,68,.06)')+';"><span>'+(ok?'✅':'❌')+'</span><span style="font-size:11px;color:'+(ok?'var(--accent-d)':'var(--text3)')+'">'+labels[k]+'</span></div>';
-  }).join('');
-}
-
-function renderEmpGrid(){
-  var grid=document.getElementById('empGrid'); if(!grid)return;
-  var emps=S.employees||[];
-  if(!emps.length){grid.innerHTML='<div style="text-align:center;color:var(--text3);padding:30px;background:#fff;border-radius:var(--r);">Aucun membre. Cliquez "+ Ajouter membre".</div>';return;}
-  grid.innerHTML='';
-  emps.forEach(function(e){
-    var isActive=S.settings.cashier===e.name;
-    var sales=S.sales.filter(function(s){return s.cashier===e.name;});
-    var total=sales.reduce(function(a,s){return a+s.total;},0);
-    var card=document.createElement('div');
-    card.className='emp-card'+(isActive?' active-cashier':'');
-    card.innerHTML=(isActive?'<div class="emp-active-badge">Actif</div>':'')
-      +'<div class="emp-avatar">'+e.name.charAt(0).toUpperCase()+'</div>'
-      +'<div class="emp-name">'+e.name+'</div>'
-      +'<div class="emp-role">'+getRoleLabel(e.role||'caissier')+'</div>'
-      +'<div style="font-size:10px;margin-top:2px;">'+(e.password ? '🔑 Dashboard OK' : (e.pin?'🔐 PIN défini':'⚠️ Pas de PIN'))+'</div>'
-      +'<div class="emp-stats">'+sales.length+' vente(s) · '+fmt(total)+'</div>';
-    var actions=document.createElement('div'); actions.className='emp-actions';
-    var btnA=document.createElement('button'); btnA.className='abt'; btnA.textContent='✓ Activer';
-    (function(n){btnA.onclick=function(){setActiveCashier(n);};})(e.name);
-    var btnE=document.createElement('button'); btnE.className='abt'; btnE.textContent='✏️';
-    (function(id){btnE.onclick=function(){openEmpMod(id);};})(e.id);
-    var btnD=document.createElement('button'); btnD.className='abt del'; btnD.textContent='🗑️';
-    (function(id){btnD.onclick=function(){delEmp(id);};})(e.id);
-    actions.appendChild(btnA); actions.appendChild(btnE); actions.appendChild(btnD);
-    card.appendChild(actions); grid.appendChild(card);
+  return appSupabaseFetch(SUPA_URL_APP+'/functions/v1/invite-team-member',{
+    method:'POST',
+    body:JSON.stringify(Object.assign({business_id:CURRENT_BIZ_ID},payload))
+  }).then(function(response){
+    return response.json().then(function(data){
+      if(!response.ok) throw new Error(data.error||'La demande de gestion d’équipe a échoué.');
+      return data;
+    });
   });
 }
-
-function openEmpMod(id){
-  S.editEmp=id||null;
-  if(id){
-    var e=(S.employees||[]).find(function(x){return x.id===id;});
-    document.getElementById('empMTitle').textContent='Modifier membre';
-    document.getElementById('emp-name').value=e.name||'';
-    document.getElementById('emp-role').value=e.role||'caissier';
-    document.getElementById('emp-username').value=e.username||'';
-    document.getElementById('emp-password').value=e.password||'';
-    var p=document.getElementById('emp-pin'); if(p){p.value='';p.placeholder='Laisser vide = garder PIN';}
-    var t=document.getElementById('emp-tel'); if(t)t.value=e.tel||'';
-  } else {
-    document.getElementById('empMTitle').textContent='Nouveau membre';
-    ['emp-name','emp-tel','emp-username','emp-password'].forEach(function(x){var el=document.getElementById(x);if(el)el.value='';});
-    var p=document.getElementById('emp-pin'); if(p){p.value='';p.placeholder='Ex: 1234';}
-    document.getElementById('emp-role').value='caissier';
-    onEmpRoleChange();
-  }
-  document.getElementById('empMov').classList.add('show');
-  setTimeout(function(){var n=document.getElementById('emp-name');if(n)n.focus();},200);
+function fetchTeamMembers(){
+  if(!can('employes')) return Promise.reject(new Error('Accès refusé.'));
+  var url=SUPA_URL_APP+'/rest/v1/team_members?select=id,business_id,user_id,email,name,phone,role,active,created_at'
+    +'&business_id=eq.'+encodeURIComponent(CURRENT_BIZ_ID)+'&order=created_at.asc';
+  return appSupabaseFetch(url).then(function(response){
+    if(!response.ok) throw new Error('Chargement de l’équipe impossible ('+response.status+').');
+    return response.json();
+  }).then(function(rows){TEAM_MEMBERS=Array.isArray(rows)?rows:[];return TEAM_MEMBERS;});
 }
-
+function renderEmpGrid(){
+  var grid=document.getElementById('empGrid'); if(!grid)return;
+  if(!can('employes')){grid.textContent='Accès réservé au propriétaire.';return;}
+  grid.textContent='Chargement de l’équipe…';
+  fetchTeamMembers().then(function(members){
+    grid.replaceChildren();
+    if(!members.length){grid.textContent='Aucun membre pour cette boutique.';return;}
+    members.forEach(function(member){
+      var card=document.createElement('div');
+      card.className='emp-card'+(member.active?'':' inactive');
+      var avatar=document.createElement('div');avatar.className='emp-avatar';avatar.textContent=(member.name||member.email||'?').charAt(0).toUpperCase();
+      var name=document.createElement('div');name.className='emp-name';name.textContent=member.name;
+      var email=document.createElement('div');email.className='emp-stats';email.textContent=member.email;
+      var role=document.createElement('div');role.className='emp-role';role.textContent=getRoleLabel(member.role);
+      var status=document.createElement('div');status.className='emp-stats';status.textContent=member.active?'Actif':'Désactivé';
+      card.appendChild(avatar);card.appendChild(name);card.appendChild(email);card.appendChild(role);card.appendChild(status);
+      if(member.role!=='owner'&&member.user_id!==AUTH_USER_ID){
+        var actions=document.createElement('div');actions.className='emp-actions';
+        var roleSelect=document.createElement('select');roleSelect.className='fsel';
+        [['cashier','Caissier'],['seller','Vendeur'],['manager','Gérant']].forEach(function(option){
+          var node=document.createElement('option');node.value=option[0];node.textContent=option[1];node.selected=member.role===option[0];roleSelect.appendChild(node);
+        });
+        roleSelect.onchange=function(){updateTeamMember(member.id,{role:roleSelect.value});};
+        var statusButton=document.createElement('button');statusButton.className='abt';statusButton.textContent=member.active?'Désactiver':'Réactiver';
+        statusButton.onclick=function(){updateTeamMember(member.id,{active:!member.active});};
+        var resetButton=document.createElement('button');resetButton.className='abt';resetButton.textContent='Réinitialiser le mot de passe';
+        resetButton.onclick=function(){sendMemberPasswordReset(member.email);};
+        var deleteButton=document.createElement('button');deleteButton.className='abt del';deleteButton.textContent='Supprimer';
+        deleteButton.onclick=function(){delEmp(member.id);};
+        actions.appendChild(roleSelect);actions.appendChild(statusButton);actions.appendChild(resetButton);actions.appendChild(deleteButton);card.appendChild(actions);
+      }
+      grid.appendChild(card);
+    });
+  }).catch(function(error){grid.textContent=error.message;});
+}
+function openEmpMod(){
+  if(!can('employes')){notif('Accès refusé.','err');return;}
+  ['emp-name','emp-email','emp-tel'].forEach(function(id){var input=document.getElementById(id);if(input)input.value='';});
+  document.getElementById('emp-role').value='cashier';
+  document.getElementById('empMov').classList.add('show');
+  setTimeout(function(){var input=document.getElementById('emp-name');if(input)input.focus();},150);
+}
 function saveEmp(){
   var name=document.getElementById('emp-name').value.trim();
-  var pin=document.getElementById('emp-pin')?document.getElementById('emp-pin').value.trim():'';
-  var username=document.getElementById('emp-username')?document.getElementById('emp-username').value.trim():'';
-  var password=document.getElementById('emp-password')?document.getElementById('emp-password').value.trim():'';
-  var role=document.getElementById('emp-role').value||'caissier';
-  if(role==='proprio'){notif('👑 Le rôle Propriétaire est réservé au propriétaire de la boutique.','err');return;}
-  if(!name){notif('Nom obligatoire !','err');return;}
-  if(!S.editEmp&&(!pin||pin.length!==4)){notif('PIN 4 chiffres obligatoire','err');if(document.getElementById('emp-pin'))document.getElementById('emp-pin').focus();return;}
-  if(!S.employees)S.employees=[];
-  var data={name:name,role:role,tel:document.getElementById('emp-tel')?document.getElementById('emp-tel').value.trim():'',username:username,password:password};
-  if(pin&&pin.length===4)data.pin=pin;
-  if(S.editEmp){
-    var i=S.employees.findIndex(function(x){return x.id===S.editEmp;});
-    if(i>=0)S.employees[i]=Object.assign({},S.employees[i],data);
-    S.editEmp=null;
-  } else {data.id=uid();S.employees.push(data);}
-  save();renderEmpGrid();closeMov('empMov');
-  document.getElementById('emp-name').value='';
-  if(document.getElementById('emp-pin'))document.getElementById('emp-pin').value='';
-  if(document.getElementById('emp-username'))document.getElementById('emp-username').value='';
-  if(document.getElementById('emp-password'))document.getElementById('emp-password').value='';
-  notif('✅ '+name+' enregistré!','ok');
+  var email=document.getElementById('emp-email').value.trim().toLowerCase();
+  var phone=document.getElementById('emp-tel').value.trim();
+  var role=document.getElementById('emp-role').value;
+  if(!name||!email||!isValidTeamEmail(email)){notif('Nom et adresse email valides obligatoires.','err');return;}
+  callTeamAdmin({action:'invite',name:name,email:email,phone:phone||null,role:role})
+    .then(function(){
+      closeMov('empMov');
+      notif('✅ Invitation envoyée à '+email+'.','ok');
+      renderEmpGrid();
+    }).catch(function(error){notif('❌ '+error.message,'err');});
 }
-
+function isValidTeamEmail(email){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);}
+function updateTeamMember(id,changes){
+  callTeamAdmin(Object.assign({action:'update',member_id:id},changes))
+    .then(function(){notif('✅ Membre mis à jour.','ok');renderEmpGrid();})
+    .catch(function(error){notif('❌ '+error.message,'err');renderEmpGrid();});
+}
+function sendMemberPasswordReset(email){
+  if(!can('employes')||!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner'){
+    notif('Seul le propriétaire peut réinitialiser un mot de passe.','err');return;
+  }
+  fetch(SUPA_URL_APP+'/auth/v1/recover?redirect_to='
+    +encodeURIComponent(window.location.origin+'/index.html'),{
+    method:'POST',
+    headers:{'apikey':SUPA_KEY_APP,'Content-Type':'application/json'},
+    body:JSON.stringify({email:email})
+  }).then(function(response){
+    if(!response.ok) throw new Error('Envoi de l’email de réinitialisation impossible.');
+    notif('✅ Email de réinitialisation demandé.','ok');
+  }).catch(function(error){notif('❌ '+error.message,'err');});
+}
 function delEmp(id){
-  if(!confirm('Supprimer ce membre ?'))return;
-  S.employees=(S.employees||[]).filter(function(x){return x.id!==id;});
-  save();renderEmpGrid();notif('🗑️ Membre supprimé');
-}
-
-function setActiveCashier(name){
-  S.settings.cashier=name;save();updateTopbar();renderEmpGrid();
-  notif('✅ '+name+' est maintenant le caissier actif','ok');
+  if(!can('employes')||!confirm('Supprimer ce membre de la boutique ?'))return;
+  callTeamAdmin({action:'remove',member_id:id})
+    .then(function(){notif('Membre retiré de la boutique.','ok');renderEmpGrid();})
+    .catch(function(error){notif('❌ '+error.message,'err');});
 }
 
 // ── REMBOURSEMENT ──
@@ -3260,14 +3130,27 @@ function showRemboursement(){
 }
 
 function confirmRemboursement(saleId){
+  if(!can('remboursement')){notif('Accès refusé','err');return;}
   var s=S.sales.find(function(x){return x.id===saleId;}); if(!s){notif('Vente non trouvée','err');return;}
   var raison=prompt('Motif du remboursement (optionnel):',''); if(raison===null)return;
-  s.rembourse=true; s.rembourseDate=new Date().toISOString(); s.rembourseRaison=raison; s.rembourseBy=S.settings.cashier||'Admin';
-  s.items.forEach(function(it){var p=S.products.find(function(x){return x.id===it.id;});if(p&&p.stock!==999)p.stock=(p.stock||0)+it.qty;});
-  save(); renderProds();
-  var mov=document.getElementById('rembMov'); if(mov)mov.remove();
-  notif('✅ Remboursement #'+s.num+' — '+fmt(s.total)+' — Stock rétabli','ok');
-  showRecuRemboursement(s);
+  applyRefund(s,raison);
+}
+function applyRefund(sale,reason){
+  if(!can('remboursement')){notif('Accès refusé','err');return;}
+  if(!navigator.onLine){notif('Connexion Internet requise pour rembourser.','err');return;}
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/rpc/refund_sale',{
+    method:'POST',body:JSON.stringify({p_sale_id:sale.id,p_reason:reason||null})
+  }).then(function(response){
+    if(!response.ok)throw new Error('Remboursement refusé ('+response.status+').');
+    sale.rembourse=true;sale.rembourseDate=new Date().toISOString();
+    sale.rembourseRaison=reason||'';sale.rembourseBy=CURRENT_MEMBERSHIP.name;
+    save();renderProds();renderRecu();
+    var modal=document.getElementById('rembMov');if(modal)modal.remove();
+    var retour=document.getElementById('retourMov');if(retour)retour.remove();
+    notif('✅ Remboursement #'+sale.num+' — '+fmt(sale.total)+' — Stock rétabli','ok');
+    showRecuRemboursement(sale);
+    pullFromCloud();
+  }).catch(function(error){notif('❌ '+error.message,'err');});
 }
 
 function showRecuRemboursement(s){
@@ -3279,28 +3162,26 @@ function showRecuRemboursement(s){
 }
 
 // ── PARAMÈTRES / SÉCURITÉ ──
-function saveOwnerPw(){
-  var inp=document.getElementById('owner-pw-set'); if(!inp)return;
-  var val=inp.value.trim();
-  if(!val||val.length<4){notif('Minimum 4 caractères','err');return;}
-  S.settings.ownerPassword=val; save(); inp.value='';
-  notif('✅ Mot de passe propriétaire changé!','ok');
-}
-
-function changePassword(){
-  var np=document.getElementById('new-pass')?document.getElementById('new-pass').value:'';
-  var cp=document.getElementById('conf-pass')?document.getElementById('conf-pass').value:'';
-  if(!np){notif('Entrez un mot de passe','err');return;}
-  if(np!==cp){notif('Mots de passe différents','err');return;}
-  if(np.length<4){notif('Minimum 4 caractères','err');return;}
-  S.settings.appPassword=np; save();
-  if(document.getElementById('new-pass')) document.getElementById('new-pass').value='';
-  if(document.getElementById('conf-pass')) document.getElementById('conf-pass').value='';
-  notif('✅ Mot de passe changé!','ok');
+function changeAccountPassword(){
+  var password=document.getElementById('account-new-password');
+  var confirmation=document.getElementById('account-confirm-password');
+  var next=password?password.value:'';
+  if(!next||next.length<8){notif('Le mot de passe doit contenir au moins 8 caractères.','err');return;}
+  if(!confirmation||next!==confirmation.value){notif('Les mots de passe ne correspondent pas.','err');return;}
+  appSupabaseFetch(SUPA_URL_APP+'/auth/v1/user',{
+    method:'PUT',
+    body:JSON.stringify({password:next})
+  }).then(function(response){
+    if(!response.ok) return response.json().then(function(data){throw new Error(data.message||data.msg||'Modification du mot de passe impossible.');});
+    password.value='';
+    confirmation.value='';
+    notif('✅ Mot de passe modifié.','ok');
+  }).catch(function(error){notif('❌ '+error.message,'err');});
 }
 
 // ── FOURNISSEURS (manke) ──
 function openAchatModal(fournId){
+  if(!can('fournisseurs')){notif('Accès refusé.','err');return;}
   var old=document.getElementById('achat-mov'); if(old)old.remove();
   var fourn=(S.fournisseurs||[]).find(function(f){return f.id===fournId;})||{nom:'?'};
   var mov=document.createElement('div'); mov.id='achat-mov'; mov.className='mov show';
@@ -3322,6 +3203,7 @@ function openAchatModal(fournId){
 }
 
 function saveAchat(fournId){
+  if(!can('fournisseurs')){notif('Accès refusé.','err');return;}
   var prodId=document.getElementById('ac-prod').value;
   var qty=parseInt(document.getElementById('ac-qty').value)||0;
   var prix=parseFloat(document.getElementById('ac-prix').value)||0;
@@ -3336,22 +3218,40 @@ function saveAchat(fournId){
   document.getElementById('achat-mov').remove();
   notif('✅ Achat enregistré — Stock +'+qty,'ok');
   renderInv();
+  syncProductsToCloud();
 }
 
 // ── SYNC CLOUD MANUEL ──
-function forcePullCloud(){ pullFromCloud(); notif('🔄 Synchronisation en cours...','inf'); }
-function manualCloudSync(){ syncProductsToCloud(); notif('☁️ Sync cloud lancé','ok'); }
+function forcePullCloud(){ if(!requireAuthSession())return;pullFromCloud(); notif('🔄 Synchronisation en cours...','inf'); }
+function manualCloudSync(){ if(!can('articles')){notif('Accès refusé.','err');return;}syncProductsToCloud(); notif('☁️ Sync cloud lancé','ok'); }
 
 // ── INIT FINAL ──
 // Démare app si onboarding deja fini
 (function initCheck(){
   load();
   applyLanguage();
-  if(AUTH_ACCESS_TOKEN && AUTH_USER_EMAIL && isAuthSessionValid(AUTH_ACCESS_TOKEN)){
-    startApp();
+  if(AUTH_ACCESS_TOKEN && AUTH_USER_ID){
+    bootstrapMembership().then(function(member){
+      if(member){
+        startApp();
+      }else{
+        var onboarding=document.getElementById('screen-ob');
+        if(onboarding) onboarding.classList.remove('hidden');
+      }
+    }).catch(function(error){
+      console.error('[Auth] Membership bootstrap failed:',error.message);
+      var cached=readCachedMembership();
+      if(cached&&!navigator.onLine){
+        applyMembership(cached,true);
+        startApp();
+      }else{
+        alert('Impossible de vérifier les accès de votre compte. Vérifiez votre connexion et réessayez.');
+        window.location.replace('index.html');
+      }
+    });
     return;
   }
-  if(S.settings.onboardingDone){ startApp(); }
+  window.location.replace('index.html');
 })();
 
 
@@ -3365,12 +3265,8 @@ function closeMov(id){
   var el=document.getElementById(id); if(!el) return;
   el.classList.remove('show');
   el.style.display='none';
-  if(id === 'ownerLoginMov'){
-    var inp=document.getElementById('owner-pw-inp'); if(inp) inp.value='';
-    var err=document.getElementById('owner-pw-err'); if(err) err.textContent='';
-  }
 }
-function togSet(el,key){ el.classList.toggle('on'); S.settings[key]=el.classList.contains('on'); save(); }
+function togSet(el,key){ if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}el.classList.toggle('on'); S.settings[key]=el.classList.contains('on');saveSet(); }
 function mtab(btn,panel){ document.querySelectorAll('.mtab').forEach(function(b){b.classList.remove('on');}); document.querySelectorAll('.mtp').forEach(function(p){p.classList.remove('on');}); btn.classList.add('on'); document.getElementById(panel).classList.add('on'); }
 function boTab(btn,panel){ document.querySelectorAll('.bo-tab').forEach(function(b){b.classList.remove('on');}); document.querySelectorAll('.bo-panel').forEach(function(p){p.classList.remove('on');}); btn.classList.add('on'); document.getElementById(panel).classList.add('on'); }
 
@@ -3414,29 +3310,82 @@ function renderClients(){
     var tr=document.createElement('tr');
     tr.innerHTML='<td><div style="display:flex;align-items:center;gap:7px"><div class="cav">'+init+'</div><strong>'+cl.name+'</strong></div></td><td>'+(cl.tel||'-')+'</td><td>'+(cl.addr||'-')+'</td><td>'+(tot?fmt(tot):'-')+'</td><td></td>';
     var actTd=tr.querySelector('td:last-child');
-    var btnE=document.createElement('button'); btnE.className='abt'; btnE.textContent='✏️';
-    (function(id){btnE.onclick=function(){openClientMod(id);};})(cl.id);
-    var btnD=document.createElement('button'); btnD.className='abt del'; btnD.textContent='🗑️';
-    (function(id){btnD.onclick=function(){delClient(id);};})(cl.id);
-    actTd.appendChild(btnE); actTd.appendChild(btnD);
+    if(can('articles')){
+      var btnE=document.createElement('button'); btnE.className='abt'; btnE.textContent='✏️';
+      (function(id){btnE.onclick=function(){openClientMod(id);};})(cl.id);
+      var btnD=document.createElement('button'); btnD.className='abt del'; btnD.textContent='🗑️';
+      (function(id){btnD.onclick=function(){delClient(id);};})(cl.id);
+      actTd.appendChild(btnE); actTd.appendChild(btnD);
+    }
     body.appendChild(tr);
   });
 }
 function openClientMod(id){
+  if(!can('articles')){notif('Accès refusé.','err');return;}
   S.editClient=id||null;
   if(id){var cl=S.clients.find(function(x){return x.id===id;});document.getElementById('clientMTitle').textContent='Modifier Client';document.getElementById('cl-n').value=cl.name||'';document.getElementById('cl-t').value=cl.tel||'';document.getElementById('cl-a').value=cl.addr||'';document.getElementById('cl-no').value=cl.note||'';}
   else{document.getElementById('clientMTitle').textContent='Nouveau Client';['cl-n','cl-t','cl-a','cl-no'].forEach(function(x){document.getElementById(x).value='';});}
   document.getElementById('clientMov').classList.add('show');
 }
-function saveClient(){ var name=document.getElementById('cl-n').value.trim();if(!name){notif('Nom obligatoire!','err');return;} var data={name:name,tel:document.getElementById('cl-t').value,addr:document.getElementById('cl-a').value,note:document.getElementById('cl-no').value}; if(S.editClient){var i=S.clients.findIndex(function(x){return x.id===S.editClient;});if(i>=0)S.clients[i]=Object.assign({},S.clients[i],data);}else S.clients.push(Object.assign({id:uid()},data)); save();renderClients();closeMov('clientMov');notif('✅ Client enregistré!','ok'); }
-function delClient(id){if(!confirm('Supprimer?'))return;S.clients=S.clients.filter(function(x){return x.id!==id;});save();renderClients();}
+function saveClient(){
+  if(!can('articles')){notif('Accès refusé.','err');return;}
+  var name=document.getElementById('cl-n').value.trim();
+  if(!name){notif('Nom obligatoire!','err');return;}
+  var data={name:name,tel:document.getElementById('cl-t').value,
+    addr:document.getElementById('cl-a').value,note:document.getElementById('cl-no').value};
+  var client;
+  if(S.editClient){
+    client=S.clients.find(function(item){return item.id===S.editClient;});
+    if(!client){notif('Client introuvable.','err');return;}
+    Object.assign(client,data);
+  }else{
+    client=Object.assign({id:uid()},data);
+    S.clients.push(client);
+  }
+  client.syncPending=true;
+  save();renderClients();closeMov('clientMov');
+  syncCustomerToCloud(client).then(function(){notif('✅ Client enregistré!','ok');})
+    .catch(function(error){notif('Client conservé localement; synchronisation en attente. '+error.message,'err');});
+}
+function delClient(id){
+  if(!can('articles')){notif('Accès refusé.','err');return;}
+  if(!confirm('Supprimer?'))return;
+  var client=S.clients.find(function(item){return item.id===id;});
+  if(!client)return;
+  var removeLocal=function(){S.clients=S.clients.filter(function(item){return item.id!==id;});save();renderClients();};
+  if(!client.cloudId){removeLocal();return;}
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/customers?id=eq.'+encodeURIComponent(client.cloudId)
+    +'&business_id=eq.'+encodeURIComponent(CURRENT_BIZ_ID),{method:'DELETE'})
+    .then(function(response){if(!response.ok)throw new Error('Suppression refusée ('+response.status+').');removeLocal();})
+    .catch(function(error){notif('❌ '+error.message,'err');});
+}
 
 // ── SETTINGS ──
-function saveSet(){ S.settings.bizname=document.getElementById('s-biz').value; S.settings.cashier=document.getElementById('s-cash').value; S.settings.currency=document.getElementById('s-cur').value; S.settings.tax=parseFloat(document.getElementById('s-tax').value)||0; S.settings.receiptmsg=document.getElementById('s-msg').value; updateTopbar();save();calcTot();notif('✅ Paramètres sauvegardés','ok'); }
-function addCat(){ var v=document.getElementById('newCat').value.trim();if(!v)return;if(S.categories.indexOf(v)>-1){notif('Déjà existante','err');return;}S.categories.push(v);document.getElementById('newCat').value='';save();renderCatList();renderCatBar();notif('✅ Catégorie ajoutée','ok'); }
+function saveSet(){
+  if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}
+  S.settings.bizname=document.getElementById('s-biz').value;
+  S.settings.currency=document.getElementById('s-cur').value;
+  S.settings.tax=parseFloat(document.getElementById('s-tax').value)||0;
+  S.settings.receiptmsg=document.getElementById('s-msg').value;
+  updateTopbar();save();calcTot();
+  var cloudSettings={language:S.settings.language,currency:S.settings.currency,tax:S.settings.tax,
+    receiptmsg:S.settings.receiptmsg,showReceipt:S.settings.showReceipt,taxEnabled:S.settings.taxEnabled,
+    soundEnabled:S.settings.soundEnabled,autoPrint:S.settings.autoPrint,sector:S.settings.sector,
+    minNetMargin:S.settings.minNetMargin,maxOwnerWithdrawalPct:S.settings.maxOwnerWithdrawalPct};
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_businesses?id=eq.'
+    +encodeURIComponent(CURRENT_BIZ_ID),{
+      method:'PATCH',headers:{'Prefer':'return=minimal'},
+      body:JSON.stringify({bizname:S.settings.bizname,currency:S.settings.currency,
+        settings_json:cloudSettings,updated_by:AUTH_USER_ID,updated_at:new Date().toISOString()})
+    }).then(function(response){
+      if(!response.ok)throw new Error('Mise à jour des paramètres refusée ('+response.status+').');
+      notif('✅ Paramètres sauvegardés','ok');
+    }).catch(function(error){notif('❌ Paramètres enregistrés localement; synchronisation refusée: '+error.message,'err');});
+}
+function addCat(){ if(!can('articles')){notif('Accès refusé.','err');return;}var v=document.getElementById('newCat').value.trim();if(!v)return;if(S.categories.indexOf(v)>-1){notif('Déjà existante','err');return;}S.categories.push(v);document.getElementById('newCat').value='';save();renderCatList();renderCatBar();notif('✅ Catégorie ajoutée','ok');}
 function renderCatList(){ document.getElementById('catList').innerHTML=S.categories.map(function(c){return '<div style="display:inline-flex;align-items:center;gap:4px;background:var(--accent-l);border:1px solid var(--accent-m);border-radius:20px;padding:3px 11px;font-size:12px;font-weight:700;color:var(--accent-d)">'+c+'<span style="cursor:pointer;margin-left:3px;color:var(--text3)" onclick="delCat(\''+c+'\')">✕</span></div>';}).join(''); }
-function delCat(cat){ if(S.products.some(function(p){return p.category===cat;})){notif('Catégorie utilisée!','err');return;}S.categories=S.categories.filter(function(x){return x!==cat;});save();renderCatList();renderCatBar(); }
-function resetData(){ if(!confirm('Effacer TOUTES les données?'))return;localStorage.removeItem('konektem_app');location.reload(); }
+function delCat(cat){ if(!can('articles')){notif('Accès refusé.','err');return;}if(S.products.some(function(p){return p.category===cat;})){notif('Catégorie utilisée!','err');return;}S.categories=S.categories.filter(function(x){return x!==cat;});save();renderCatList();renderCatBar(); }
+function resetData(){ if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}if(!confirm('Effacer TOUTES les données?'))return;localStorage.removeItem(businessCacheKey(AUTH_USER_ID,CURRENT_BIZ_ID));location.reload(); }
 function requestNotifPermission(){ if(!('Notification' in window)){notif('Non supporté','err');return;}Notification.requestPermission().then(function(p){if(p==='granted'){notif('✅ Notifications activées','ok');new Notification('Konektem',{body:'Alertes stock activées!'});}else notif('Refusé','err');}); }
 
 // ── REÇU ──
@@ -3469,11 +3418,11 @@ function renderBoS(){
 // ── EXPORT ──
 function dateStr(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function dlFile(content,filename,mime){var blob=new Blob([content],{type:mime});var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;a.click();URL.revokeObjectURL(a.href);}
-function exportSalesCSV(){var cur=S.settings.currency||'HTG';var rows=[['#','Date','Articles','Methode','Remise','Rendu','Total','Caissier']];S.sales.forEach(function(s){var d=new Date(s.date);rows.push([s.num,d.toLocaleDateString('fr-FR'),s.items.map(function(i){return i.name+'(x'+i.qty+')';}).join('|'),salePaymentLabel(s),(s.discount||0).toFixed(0),(s.rendu||0).toFixed(0),s.total.toFixed(0),s.cashier||'']);});var csv='\uFEFF'+rows.map(function(r){return r.map(function(v){return '"'+(v+'').replace(/"/g,'""')+'"';}).join(',');}).join('\n');dlFile(csv,'ventes-'+dateStr()+'.csv','text/csv;charset=utf-8');notif('✅ CSV exporté','ok');}
+function exportSalesCSV(){if(!can('export')){notif('Accès refusé.','err');return;}var cur=S.settings.currency||'HTG';var rows=[['#','Date','Articles','Methode','Remise','Rendu','Total','Caissier']];S.sales.forEach(function(s){var d=new Date(s.date);rows.push([s.num,d.toLocaleDateString('fr-FR'),s.items.map(function(i){return i.name+'(x'+i.qty+')';}).join('|'),salePaymentLabel(s),(s.discount||0).toFixed(0),(s.rendu||0).toFixed(0),s.total.toFixed(0),s.cashier||'']);});var csv='\uFEFF'+rows.map(function(r){return r.map(function(v){return '"'+(v+'').replace(/"/g,'""')+'"';}).join(',');}).join('\n');dlFile(csv,'ventes-'+dateStr()+'.csv','text/csv;charset=utf-8');notif('✅ CSV exporté','ok');}
 function exportInventoryCSV(){var rows=[['Nom','Categorie','Prix','Cout','Stock','Statut']];S.products.forEach(function(p){rows.push([p.name,p.category,p.price,p.cost||0,p.stock===999?'Illimite':p.stock,p.stock===0?'Epuise':p.stock<=(p.lowStock||5)?'Bas':'OK']);});var csv='\uFEFF'+rows.map(function(r){return r.map(function(v){return '"'+(v+'').replace(/"/g,'""')+'"';}).join(',');}).join('\n');dlFile(csv,'inventaire-'+dateStr()+'.csv','text/csv;charset=utf-8');notif('✅ CSV inventaire exporté','ok');}
-function exportSalesPDF(){var biz=S.settings.bizname||'Konektem';var total=S.sales.reduce(function(a,s){return a+s.total;},0);var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><style>body{font-family:Arial,sans-serif;font-size:12px;margin:20px;}table{width:100%;border-collapse:collapse;}th{background:#16a34a;color:#fff;padding:7px;text-align:left;font-size:11px;}td{padding:6px;border-bottom:1px solid #eee;}</style></head><body><h2>'+biz+' — Rapport Ventes</h2><table><thead><tr><th>#</th><th>Date</th><th>Articles</th><th>Méthode</th><th>Total</th><th>Caissier</th></tr></thead><tbody>'+S.sales.map(function(s){return '<tr><td>'+s.num+'</td><td>'+new Date(s.date).toLocaleDateString('fr-FR')+'</td><td>'+s.items.map(function(i){return i.name+' ×'+i.qty;}).join(', ')+'</td><td>'+salePaymentLabel(s)+'</td><td>'+s.total.toLocaleString('fr-HT')+' HTG</td><td>'+(s.cashier||'')+'</td></tr>';}).join('')+'</tbody><tfoot><tr><td colspan="4"><strong>TOTAL</strong></td><td><strong>'+total.toLocaleString('fr-HT')+' HTG</strong></td><td></td></tr></tfoot></table></body></html>';var win=window.open('','_blank');if(win){win.document.write(html);win.document.close();win.print();}else notif('Autorisez les popups','err');}
-function exportBackup(){var backup={version:'3.0',date:new Date().toISOString(),bizname:S.settings.bizname||'Konektem',data:JSON.parse(JSON.stringify(S))};var json=JSON.stringify(backup,null,2);dlFile(json,'konektem-backup-'+dateStr()+'.json','application/json');notif('✅ Backup téléchargé','ok');}
-function importBackup(inp){var file=inp.files[0];if(!file)return;var r=new FileReader();r.onload=function(e){try{var backup=JSON.parse(e.target.result);if(!backup.data)throw new Error('Fichier invalide');if(!confirm('Restaurer? DONNÉES ACTUELLES REMPLACÉES!'))return;S=Object.assign({},S,backup.data);if(!S.employees)S.employees=[];if(!S.connections)S.connections=[];if(!S.clients)S.clients=[];save();location.reload();}catch(err){notif('❌ Erreur backup: '+err.message,'err');}inp.value='';};r.readAsText(file);}
+function exportSalesPDF(){if(!can('export')){notif('Accès refusé.','err');return;}var biz=S.settings.bizname||'Konektem';var total=S.sales.reduce(function(a,s){return a+s.total;},0);var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><style>body{font-family:Arial,sans-serif;font-size:12px;margin:20px;}table{width:100%;border-collapse:collapse;}th{background:#16a34a;color:#fff;padding:7px;text-align:left;font-size:11px;}td{padding:6px;border-bottom:1px solid #eee;}</style></head><body><h2>'+biz+' — Rapport Ventes</h2><table><thead><tr><th>#</th><th>Date</th><th>Articles</th><th>Méthode</th><th>Total</th><th>Caissier</th></tr></thead><tbody>'+S.sales.map(function(s){return '<tr><td>'+s.num+'</td><td>'+new Date(s.date).toLocaleDateString('fr-FR')+'</td><td>'+s.items.map(function(i){return i.name+' ×'+i.qty;}).join(', ')+'</td><td>'+salePaymentLabel(s)+'</td><td>'+s.total.toLocaleString('fr-HT')+' HTG</td><td>'+(s.cashier||'')+'</td></tr>';}).join('')+'</tbody><tfoot><tr><td colspan="4"><strong>TOTAL</strong></td><td><strong>'+total.toLocaleString('fr-HT')+' HTG</strong></td><td></td></tr></tfoot></table></body></html>';var win=window.open('','_blank');if(win){win.document.write(html);win.document.close();win.print();}else notif('Autorisez les popups','err');}
+function exportBackup(){if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}var backup={version:'3.0',date:new Date().toISOString(),bizname:S.settings.bizname||'Konektem',data:JSON.parse(JSON.stringify(S))};var json=JSON.stringify(backup,null,2);dlFile(json,'konektem-backup-'+dateStr()+'.json','application/json');notif('✅ Backup téléchargé','ok');}
+function importBackup(inp){if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}var file=inp.files[0];if(!file)return;var r=new FileReader();r.onload=function(e){try{var backup=JSON.parse(e.target.result);if(!backup.data)throw new Error('Fichier invalide');if(!confirm('Restaurer? DONNÉES ACTUELLES REMPLACÉES!'))return;S=Object.assign({},S,backup.data);if(!S.connections)S.connections=[];if(!S.clients)S.clients=[];save();location.reload();}catch(err){notif('❌ Erreur backup: '+err.message,'err');}inp.value='';};r.readAsText(file);}
 
 function financeDateInPeriod(date, period){
   var d=new Date(date), now=new Date();
@@ -3588,6 +3537,7 @@ function renderOwnerWithdrawals(list){
 }
 
 function saveFinanceGuardrails(){
+  if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}
   var minInput=document.getElementById('finance-min-margin');
   var maxInput=document.getElementById('finance-max-withdrawal');
   var minMargin=Math.max(0,Math.min(100,Number(minInput&&minInput.value||20)));
@@ -3601,6 +3551,7 @@ function saveFinanceGuardrails(){
 }
 
 function openOwnerWithdrawalForm(){
+  if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}
   openFinanceModal('Retrait du propriétaire','<div class="fg"><label class="flbl">Description *</label><input class="finp" id="fw-desc" placeholder="Ex: Retrait personnel"></div><div class="fg"><label class="flbl">Montant *</label><input class="finp" id="fw-amount" type="number" min="1" placeholder="0"></div>',function(){
     var desc=document.getElementById('fw-desc').value.trim();
     var amount=Number(document.getElementById('fw-amount').value);
@@ -3642,6 +3593,7 @@ function openFinanceModal(title,html,onSave){
 }
 
 function openExpenseForm(){
+  if(!can('finance')){notif('Accès refusé.','err');return;}
   var categories=(FINANCE_LABELS[S.settings.language||'fr']||FINANCE_LABELS.fr).categories||[];
   openFinanceModal(financeText('newExpense'),'<div class="fg"><label class="flbl">'+financeText('description')+' *</label><input class="finp" id="fx-desc" placeholder="..."></div><div class="f2"><div class="fg"><label class="flbl">'+financeText('category')+'</label><select class="fsel" id="fx-cat">'+categories.map(function(category){return '<option>'+category+'</option>';}).join('')+'</select></div><div class="fg"><label class="flbl">'+financeText('amount')+' *</label><input class="finp" id="fx-amount" type="number" min="0" placeholder="0"></div></div>',function(){
     var desc=document.getElementById('fx-desc').value.trim(),amount=Number(document.getElementById('fx-amount').value);
@@ -3651,17 +3603,17 @@ function openExpenseForm(){
 }
 
 function openPayrollForm(){
-  var options=(S.employees||[]).map(function(e){return '<option value="'+e.id+'">'+e.name+'</option>';}).join('');
-  if(!options){notif(financeText('missingEmployee'),'err');return;}
-  openFinanceModal(financeText('paySalaryTitle'),'<div class="fg"><label class="flbl">'+financeText('employee')+' *</label><select class="fsel" id="py-emp">'+options+'</select></div><div class="fg"><label class="flbl">'+financeText('salaryAmount')+' *</label><input class="finp" id="py-amount" type="number" min="0" placeholder="0"></div>',function(){
-    var emp=(S.employees||[]).find(function(e){return e.id===document.getElementById('py-emp').value;}),amount=Number(document.getElementById('py-amount').value);
-    if(!emp||!amount){notif(financeText('requiredEmployee'),'err');return false;}
-    S.payroll.unshift({id:uid(),date:new Date().toISOString(),employeeId:emp.id,employeeName:emp.name,amount:amount});save();renderFinance();if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());notif(financeText('savedSalary'),'ok');return true;
+  if(!can('finance')){notif('Accès refusé.','err');return;}
+  openFinanceModal(financeText('paySalaryTitle'),'<div class="fg"><label class="flbl">'+financeText('employee')+' *</label><input class="finp" id="py-emp" autocomplete="off"></div><div class="fg"><label class="flbl">'+financeText('salaryAmount')+' *</label><input class="finp" id="py-amount" type="number" min="0" placeholder="0"></div>',function(){
+    var employeeName=document.getElementById('py-emp').value.trim(),amount=Number(document.getElementById('py-amount').value);
+    if(!employeeName||!amount){notif(financeText('requiredEmployee'),'err');return false;}
+    S.payroll.unshift({id:uid(),date:new Date().toISOString(),employeeName:employeeName,amount:amount});save();renderFinance();if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());notif(financeText('savedSalary'),'ok');return true;
   });
 }
 
 // ── RAPPORT JOURNALIER ──
 function genRapportJournalier(){
+  if(!can('backoffice')){notif('Accès refusé.','err');return;}
   var today=new Date().toDateString();
   var ventes=S.sales.filter(function(s){return !s.isRetour&&new Date(s.date).toDateString()===today;});
   var totalV=ventes.reduce(function(a,s){return a+s.total;},0);
@@ -3966,7 +3918,12 @@ function renderBO(){
 
 function renderBoE(){
   var emp={};
-  S.sales.forEach(function(s){var k=s.cashier||'Caissier';if(!emp[k])emp[k]={name:k,count:0,total:0};emp[k].count++;emp[k].total+=s.total;});
+  S.sales.forEach(function(s){
+    var id=s.cashierUserId||s.cashier_user_id||s.cashier||'unknown';
+    var name=s.cashierName||s.cashier_name||s.cashier||'Caissier';
+    if(!emp[id])emp[id]={name:name,count:0,total:0};
+    emp[id].count++;emp[id].total+=Number(s.total)||0;
+  });
   var list=Object.values(emp).sort(function(a,b){return b.total-a.total;});
   var body=document.getElementById('boEB');
   if(!body)return;
@@ -4012,18 +3969,18 @@ function viewSale(saleId){
 function deleteSale(saleId){
   if(!can('supprime_vente')){ notif('Accès refusé','err'); return; }
   if(!confirm('Supprimer cette vente définitivement ?')) return;
-  var s = S.sales.find(function(x){ return x.id===saleId; });
-  if(s && !s.rembourse){
-    s.items.forEach(function(it){
-      var p = S.products.find(function(x){ return x.id===it.id; });
-      if(p && p.stock !== 999) p.stock += it.qty;
-    });
-  }
-  S.sales = S.sales.filter(function(x){ return x.id !== saleId; });
-  save(); renderRecu(); notif('🗑️ Vente supprimée','ok');
+  if(!navigator.onLine){notif('Connexion Internet requise pour supprimer une vente.','err');return;}
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_sales?id=eq.'
+    +encodeURIComponent(saleId)+'&business_id=eq.'+encodeURIComponent(CURRENT_BIZ_ID),
+    {method:'DELETE'}).then(function(response){
+      if(!response.ok)throw new Error('Suppression refusée ('+response.status+').');
+      S.sales=S.sales.filter(function(sale){return sale.id!==saleId;});
+      save();renderRecu();pullFromCloud();notif('🗑️ Vente supprimée','ok');
+    }).catch(function(error){notif('❌ '+error.message,'err');});
 }
 
 function openRetourModal(saleId){
+  if(!can('remboursement')){notif('Accès refusé','err');return;}
   var s = S.sales.find(function(x){ return x.id===saleId; });
   if(!s){ notif('Vente introuvable','err'); return; }
   if(s.rembourse){ notif('Déjà remboursé','err'); return; }
@@ -4048,18 +4005,9 @@ function openRetourModal(saleId){
   var btnA = document.createElement('button'); btnA.className='btn-g'; btnA.textContent='✅ Confirmer remboursement';
   (function(sid){ btnA.onclick = function(){
     var motif = document.getElementById('retour-motif').value;
-    mov.remove();
     var sale = S.sales.find(function(x){ return x.id===sid; });
     if(!sale) return;
-    sale.rembourse = true; sale.rembourseDate = new Date().toISOString();
-    sale.rembourseRaison = motif; sale.rembourseBy = S.settings.cashier||'Admin';
-    sale.items.forEach(function(it){
-      var p = S.products.find(function(x){ return x.id===it.id; });
-      if(p && p.stock !== 999) p.stock += it.qty;
-    });
-    save(); renderProds(); renderRecu();
-    notif('✅ Remboursement effectué — Stock rétabli','ok');
-    showRecuRemboursement(sale);
+    applyRefund(sale,motif);
   };})(saleId);
   var footer = document.getElementById('retour-footer');
   footer.appendChild(btnC); footer.appendChild(btnA);
@@ -4153,12 +4101,11 @@ function renderSet(){
   var el = document.getElementById('settingsBody'); if(!el) return;
   function setV(id, val){ var e=document.getElementById(id); if(e) e.value=val; }
   function setC(id, val){ var e=document.getElementById(id); if(e) e.checked=val; }
-  setV('set-biz', s.bizname||'');
+  setV('s-biz', s.bizname||'');
   setV('s-lang', s.language||'fr');
-  setV('set-cash', s.cashier||'');
   setV('set-cur', s.currency||'HTG');
-  setV('set-tax', s.taxRate||0);
-  setV('set-sector', s.sector||'marche');
+  setV('s-tax', s.tax||0);
+  setV('s-msg', s.receiptmsg||'');
   var tog = function(id, key){ var e=document.getElementById(id); if(e){ e.classList.toggle('on', !!s[key]); } };
   tog('tog-rec','showReceipt'); tog('tog-tax','taxEnabled');
   tog('tog-dk','darkMode'); tog('tog-snd','soundEnabled');
@@ -4169,6 +4116,7 @@ function renderSet(){
 }
 
 function selPlanLocal(el, plan){
+  if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}
   document.querySelectorAll('.plan-card').forEach(function(c){ c.classList.remove('sel'); });
   el.classList.add('sel');
   S.selectedPlan = plan;
@@ -4368,147 +4316,99 @@ function getOwnerEmail(){
 
 // ── Chaje lis biznis propriétaire a depi Supabase ──
 function loadUserBusinesses(callback){
-  var email = getOwnerEmail();
-  if(!email){ if(callback) callback([]); return; }
-
-  fetch(SUPA_URL_APP + '/rest/v1/konektem_businesses?owner_email=eq.' + encodeURIComponent(email)
-    + '&order=created_at.asc', {
-    headers:{ 'apikey': SUPA_KEY_APP, 'Authorization': 'Bearer ' + SUPA_KEY_APP }
-  })
-  .then(function(r){ return r.json(); })
-  .then(function(data){
-    if(callback) callback(Array.isArray(data) ? data : []);
-  })
-  .catch(function(){ if(callback) callback([]); });
+  if(!AUTH_USER_ID){if(callback)callback([]);return;}
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/team_members?select=business_id,role&user_id=eq.'
+    +encodeURIComponent(AUTH_USER_ID)+'&active=eq.true')
+  .then(function(response){if(!response.ok)throw new Error('Chargement des boutiques impossible.');return response.json();})
+  .then(function(members){
+    if(!members.length){if(callback)callback([]);return;}
+    var roles={};members.forEach(function(member){roles[member.business_id]=member.role;});
+    var ids=members.map(function(member){return member.business_id;}).join(',');
+    return appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_businesses?id=in.('+encodeURIComponent(ids)+')&order=created_at.asc')
+      .then(function(response){if(!response.ok)throw new Error('Chargement des boutiques impossible.');return response.json();})
+      .then(function(businesses){
+        if(callback)callback((businesses||[]).map(function(business){
+          business.memberRole=roles[business.id];return business;
+        }));
+      });
+  }).catch(function(error){console.error('[Business] Load failed:',error.message);if(callback)callback([]);});
 }
 
 // ── Kreye yon nouvo biznis nan Supabase ──
 function createBusinessInCloud(bizData, callback){
-  var email = getOwnerEmail();
-  if(!email){ notif('Connectez-vous pour créer un autre business','err'); return; }
-
-  fetch(SUPA_URL_APP + '/rest/v1/konektem_businesses', {
-    method: 'POST',
-    headers:{
-      'apikey': SUPA_KEY_APP, 'Authorization': 'Bearer ' + SUPA_KEY_APP,
-      'Content-Type': 'application/json', 'Prefer': 'return=representation'
-    },
-    body: JSON.stringify({
-      id:          bizData.id,
-      owner_email: email,
-      bizname:     bizData.bizname,
-      secteur:     bizData.secteur || 'marche',
-      currency:    bizData.currency || 'HTG',
-      plan:        'trial',
-      status:      'active',
-      trial_start: new Date().toISOString(),
-      settings_json: JSON.stringify(bizData.settings || {})
+  if(!AUTH_USER_ID||!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner'){
+    notif('Seul le propriétaire peut créer une autre boutique.','err');return;
+  }
+  appSupabaseFetch(SUPA_URL_APP+'/rest/v1/rpc/create_business',{
+    method:'POST',
+    body:JSON.stringify({
+      p_bizname:bizData.bizname,
+      p_secteur:bizData.secteur||'marche',
+      p_currency:bizData.currency||'HTG'
     })
-  })
-  .then(function(r){ return r.json(); })
-  .then(function(data){
+  }).then(function(response){
+    return response.text().then(function(body){
+      if(!response.ok)throw new Error(body||'Création de la boutique impossible.');
+      return body?JSON.parse(body):'';
+    });
+  }).then(function(businessId){
+    if(!businessId)throw new Error('Identifiant de boutique invalide.');
     notif('✅ ' + bizData.bizname + ' créé!', 'ok');
-    if(callback) callback(data);
-  })
-  .catch(function(err){ notif('Erreur création business: ' + err.message, 'err'); });
+    if(callback) callback({id:businessId,bizname:bizData.bizname});
+  }).catch(function(error){notif('Erreur création boutique: '+error.message,'err');});
 }
 
 // ── Chanje biznis aktif ──
 function switchBusiness(bizId, bizData){
-  var email = getOwnerEmail();
-  if(!email){ notif('Email requis','err'); return; }
+  if(!bizId){notif('Boutique invalide.','err');return;}
 
   notif('🔄 Chargement...', 'inf');
-
-  // Sove done biznis aktyèl anvan chanje
   syncProductsToCloud();
-
-  // Chèche done biznis nouvo a nan localStorage
-  var storageKey = 'konektem_app_' + bizId;
-  var savedData = localStorage.getItem(storageKey);
-
-  if(savedData){
-    // Done lokal disponib — chaje dirèkteman
-    try{
-      S = JSON.parse(savedData);
-      CURRENT_BIZ_ID = bizId;
-      localStorage.setItem('konektem_current_biz', bizId);
-      save(); // sove nan kle aktyèl la tou
-      renderProds(); renderCatBar(); renderRecu(); updateTopbar();
-      notif('✅ Boutique: ' + (S.settings.bizname||bizId) + ' — chargée!', 'ok');
-      closeMov('bizSwitchMov');
-      // Pull done cloud pou mete a jou
-      setTimeout(function(){ pullBizFromCloud(bizId); }, 1000);
-      return;
-    }catch(e){}
-  }
-
-  // Pa gen done lokal — tire depi Supabase
-  pullBizFromCloud(bizId, function(ok){
-    if(ok){
-      CURRENT_BIZ_ID = bizId;
-      localStorage.setItem('konektem_current_biz', bizId);
-      renderProds(); renderCatBar(); renderRecu(); updateTopbar();
-      notif('✅ Boutique chargée depuis le cloud', 'ok');
-      closeMov('bizSwitchMov');
-    }
+  localStorage.setItem('konektem_current_biz',bizId);
+  bootstrapMembership().then(function(member){
+    if(!member||member.business_id!==bizId)throw new Error('Vous ne faites pas partie de cette boutique.');
+    return new Promise(function(resolve,reject){
+      pullBizFromCloud(bizId,function(ok){if(ok)resolve();else reject(new Error('Chargement des données boutique impossible.'));});
+    });
+  }).then(function(){
+    renderProds();renderCatBar();renderRecu();updateTopbar();
+    notif('✅ Boutique: '+(S.settings.bizname||bizId)+' — chargée.','ok');
+    closeMov('bizSwitchMov');
+  }).catch(function(error){
+    console.error('[Business] Switch failed:',error.message);
+    notif('❌ '+error.message,'err');
   });
 }
 
 // ── Tire done yon biznis depi cloud ──
 function pullBizFromCloud(bizId, callback){
-  var email = getOwnerEmail();
-
-  // Tire atik yo
-  fetch(SUPA_URL_APP + '/rest/v1/konektem_products?business_id=eq.' + encodeURIComponent(bizId), {
-    headers:{ 'apikey': SUPA_KEY_APP, 'Authorization': 'Bearer ' + SUPA_KEY_APP }
-  })
-  .then(function(r){ return r.json(); })
-  .then(function(prods){
-    if(Array.isArray(prods) && prods.length){
-      S.products = prods.map(function(p){
-        return { id:p.id, name:p.name, price:p.price||0, cost:p.cost||0,
-                 stock:p.stock||0, lowStock:p.low_stock||5,
-                 category:p.category||'', barcode:p.barcode||'',
-                 img:p.img||'', source:p.source||'manual' };
-      });
-    }
-  })
-  .catch(function(){});
-
-  // Tire vant yo (30 dènye jou)
+  if(!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.business_id!==bizId){if(callback)callback(false);return;}
   var since = new Date(Date.now() - 30*86400000).toISOString();
-  fetch(SUPA_URL_APP + '/rest/v1/konektem_sales?business_id=eq.' + encodeURIComponent(bizId)
-    + '&date=gte.' + since + '&order=date.desc&limit=500', {
-    headers:{ 'apikey': SUPA_KEY_APP, 'Authorization': 'Bearer ' + SUPA_KEY_APP }
-  })
-  .then(function(r){ return r.json(); })
-  .then(function(sales){
-    if(Array.isArray(sales) && sales.length){
-      S.sales = sales.map(function(s){
-        return { id:s.id, num:s.num, date:s.date, items:s.items||[],
-                 total:s.total||0, method:s.method, cashier:s.cashier,
-                 clientNom:s.client_nom, isRetour:s.is_retour||false,
-                 rembourse:s.rembourse||false, locked:true };
-      });
-    }
+  Promise.all([
+    appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_products?business_id=eq.'+encodeURIComponent(bizId))
+      .then(function(response){if(!response.ok)throw new Error('Products '+response.status);return response.json();}),
+    appSupabaseFetch(SUPA_URL_APP+'/rest/v1/konektem_sales?business_id=eq.'+encodeURIComponent(bizId)
+      +'&date=gte.'+since+'&order=date.desc&limit=500')
+      .then(function(response){if(!response.ok)throw new Error('Sales '+response.status);return response.json();})
+  ]).then(function(results){
+    var prods=results[0],sales=results[1];
+    S.products=(prods||[]).map(function(p){
+      return {id:p.id,name:p.name,price:p.price||0,cost:p.cost||0,stock:p.stock||0,
+        lowStock:p.low_stock||5,category:p.category||'',barcode:p.barcode||'',
+        img:p.img||'',source:p.source||'manual',updatedAt:p.updated_at||''};
+    });
+    S.sales=(sales||[]).map(function(s){
+      return {id:s.id,num:s.num,date:s.date,items:s.items||[],subtotal:s.subtotal||0,
+        discount:s.discount||0,tax:s.tax||0,total:s.total||0,method:s.method,
+        cashier:s.cashier,cashierRole:s.cashier_role,cashierUserId:s.cashier_user_id,
+        cashierName:s.cashier_name,clientNom:s.client_nom,clientTel:s.client_tel,
+        isRetour:s.is_retour||false,rembourse:s.rembourse||false,locked:true,syncPending:false};
+    });
     save();
     if(callback) callback(true);
   })
-  .catch(function(){ if(callback) callback(false); });
+  .catch(function(error){console.warn('[Business] Pull failed:',error.message);if(callback)callback(false);});
 }
-
-// ── Sove done biznis aktyèl nan localStorage separe ──
-var _origSave = save;
-save = function(){
-  _origSave();
-  // Sove tou nan kle spesifik pou biznis sa a
-  var bizId = CURRENT_BIZ_ID || S.settings.businessId;
-  if(bizId){
-    try{ localStorage.setItem('konektem_app_' + bizId, JSON.stringify(S)); }
-    catch(e){}
-  }
-};
 
 // ── Ouvri modal "Changer de boutique" ──
 function showBizSwitchModal(){
@@ -4704,7 +4604,7 @@ function createNewBusiness(){
   var sector = (document.getElementById('nb-sector')||{}).value;
   if(!name || !name.trim()){ notif('Nom obligatoire','err'); return; }
 
-  var newBizId = uid();
+  var newBizId = '';
   var newBiz = {
     id: newBizId, bizname: name.trim(), secteur: sector,
     settings:{ bizname: name.trim(), sector: sector, businessId: newBizId,
@@ -4712,55 +4612,25 @@ function createNewBusiness(){
                currency:'HTG', onboardingDone: true }
   };
 
-  // Sove kopi done prensipal anvan chanje
-  var oldBizId = S.settings.businessId;
-  if(oldBizId){
-    try{ localStorage.setItem('konektem_app_' + oldBizId, JSON.stringify(S)); }
-    catch(e){}
-  }
+  save();
 
   // Kreye nan Supabase
-  createBusinessInCloud(newBiz, function(){
-    // Chaje nouvo espas vide
-    S = {
-      settings:{ bizname: name.trim(), sector: sector, businessId: newBizId,
-                 plan:'trial', trialStart: new Date().toISOString(),
-                 currency:'HTG', onboardingDone: true,
-                 cashier: name.trim() },
-      products: (SECTOR_SEEDS[sector]||SECTOR_SEEDS.marche).map(function(p){
-        return Object.assign({id:uid(),img:'',barcode:'',source:'manual'},p);
-      }),
-      sales:[], cart:[], categories:[], tickets:[], clients:[],
-      employees:[], fournisseurs:[], achats:[], sessionLogs:[]
-    };
-    S.categories = SECTOR_CATS[sector]||['Général'];
-    CURRENT_BIZ_ID = newBizId;
+  createBusinessInCloud(newBiz,function(created){
+    newBizId=created.id;
     localStorage.setItem('konektem_current_biz', newBizId);
-    save();
-    renderProds(); renderCatBar(); updateTopbar();
-    notif('🏪 Boutique "' + name.trim() + '" créée et activée!', 'ok');
-    var mov = document.getElementById('bizSwitchMov');
-    if(mov) mov.remove();
+    bootstrapMembership().then(function(member){
+      if(!member||member.business_id!==newBizId)throw new Error('Rôle de propriétaire introuvable.');
+      S.settings.sector=sector;
+      S.settings.onboardingDone=true;
+      S.categories=SECTOR_CATS[sector]||['Général'];
+      S.products=(SECTOR_SEEDS[sector]||SECTOR_SEEDS.marche).map(function(p){
+        return Object.assign({id:uid(),img:'',barcode:'',source:'manual'},p);
+      });
+      save();renderProds();renderCatBar();updateTopbar();
+      var mov=document.getElementById('bizSwitchMov');if(mov)mov.remove();
+    }).catch(function(error){notif('❌ '+error.message,'err');});
   });
 }
-
-// ── Init: restore bon biznis lè app louvri ──
-(function restoreLastBiz(){
-  var lastBizId = localStorage.getItem('konektem_current_biz');
-  if(lastBizId && lastBizId !== S.settings.businessId){
-    var saved = localStorage.getItem('konektem_app_' + lastBizId);
-    if(saved){
-      try{
-        var parsed = JSON.parse(saved);
-        if(parsed.settings && parsed.settings.businessId === lastBizId){
-          S = parsed;
-          CURRENT_BIZ_ID = lastBizId;
-        }
-      }catch(e){}
-    }
-  }
-})();
-
 
 // ══════════════════════════════════════════════════════════════════
 // SISTÈM SIPÒ — BOUTON SOS + RAPÒ PWOBLÈM
@@ -4913,12 +4783,9 @@ function sosSendReport(){
   var email   = getSyncEmail();
 
   // Sove rapò a menm kote ak lòt tickets pou admin toujou wè li.
-  fetch(SUPA_URL_APP + '/rest/v1/konektem_support', {
+  appSupabaseFetch(SUPA_URL_APP + '/rest/v1/konektem_support', {
     method: 'POST',
-    headers:{
-      'apikey': SUPA_KEY_APP, 'Authorization': 'Bearer ' + SUPA_KEY_APP,
-      'Content-Type': 'application/json', 'Prefer': 'return=minimal'
-    },
+    headers:{'Prefer':'return=minimal'},
     body: JSON.stringify({
       type:       'support_ticket',
       email:       email,
@@ -4961,14 +4828,10 @@ function sendPresence(){
   });
   var todayRevenue = todaySales.reduce(function(a,s){ return a+s.total; }, 0);
 
-  fetch(SUPA_URL_APP + '/rest/v1/konektem_presence', {
+  appSupabaseFetch(SUPA_URL_APP + '/rest/v1/konektem_presence?on_conflict=email', {
     method: 'POST',
     headers:{
-      'apikey': SUPA_KEY_APP,
-      'Authorization': 'Bearer ' + SUPA_KEY_APP,
-      'Content-Type': 'application/json',
-      'Prefer': 'resolution=merge-duplicates,return=minimal',
-      'on_conflict': 'email'
+      'Prefer': 'resolution=merge-duplicates,return=minimal'
     },
     body: JSON.stringify({
       email:         email,
@@ -4991,21 +4854,11 @@ function sendPresence(){
 function sendOffline(){
   var email = getOwnerEmail();
   if(!email) return;
-  // Beacon pou asire li voye menm lè paj ap fèmen
   var data = JSON.stringify({ email: email, is_online: false, last_seen: new Date().toISOString() });
-  navigator.sendBeacon
-    ? navigator.sendBeacon(
-        SUPA_URL_APP + '/rest/v1/konektem_presence?email=eq.' + encodeURIComponent(email),
-        new Blob([data], {type:'application/json'})
-      )
-    : fetch(SUPA_URL_APP + '/rest/v1/konektem_presence?email=eq.' + encodeURIComponent(email), {
-        method: 'PATCH', keepalive: true,
-        headers:{
-          'apikey': SUPA_KEY_APP, 'Authorization': 'Bearer ' + SUPA_KEY_APP,
-          'Content-Type': 'application/json'
-        },
-        body: data
-      }).catch(function(){});
+  appSupabaseFetch(
+    SUPA_URL_APP + '/rest/v1/konektem_presence?email=eq.' + encodeURIComponent(email),
+    {method:'PATCH',keepalive:true,headers:{'Prefer':'return=minimal'},body:data}
+  ).catch(function(error){console.warn('[Presence] Could not mark offline:',error.message);});
 }
 
 // Demare presence tracking lè app louvri
@@ -5070,12 +4923,9 @@ function showSupportModal(){
     btnS.disabled = true; btnS.textContent = '⏳ Envoi...';
 
     // Sove nan Supabase
-    fetch(SUPA_URL_APP + '/rest/v1/konektem_support', {
+    appSupabaseFetch(SUPA_URL_APP + '/rest/v1/konektem_support', {
       method: 'POST',
-      headers:{
-        'apikey': SUPA_KEY_APP, 'Authorization': 'Bearer ' + SUPA_KEY_APP,
-        'Content-Type': 'application/json', 'Prefer': 'return=minimal'
-      },
+      headers:{'Prefer':'return=minimal'},
       body: JSON.stringify({
         email:    email,
         customer_name: bizname || email,

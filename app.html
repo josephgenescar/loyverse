@@ -91,7 +91,6 @@
       <div class="ob-title" data-i18n="welcome">Bienvenue sur Konektem 👋</div>
       <div class="ob-sub" data-i18n="setup">Configurez votre espace en quelques secondes. Aucun compte requis.</div>
       <div class="ob-field"><label class="ob-lbl" data-i18n="shop">Nom de votre boutique</label><input class="ob-inp" id="ob-biz" placeholder="Ex: Pharmacie Saint-Louis" maxlength="40"></div>
-      <div class="ob-field"><label class="ob-lbl" data-i18n="cashier">Nom du caissier</label><input class="ob-inp" id="ob-cash" placeholder="Ex: Jean-Baptiste" maxlength="30"></div>
       <div class="ob-field"><label class="ob-lbl" data-i18n="language">Langue</label><select class="ob-inp" id="ob-lang" onchange="setLanguage(this.value)" style="cursor:pointer"><option value="fr">Français</option><option value="en">English</option><option value="es">Español</option></select></div>
       <div class="ob-field"><label class="ob-lbl" data-i18n="currency">Devise</label><select class="ob-inp" id="ob-cur" style="cursor:pointer"><option value="HTG">HTG – Gourde Haïtienne</option><option value="USD">USD – Dollar Américain</option><option value="EUR">EUR – Euro</option><option value="DOP">DOP – Peso Dominicain</option></select></div>
       <button class="ob-btn" data-i18n="continue" onclick="obNext(0)">Continuer →</button>
@@ -124,7 +123,7 @@
       <div style="background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.2);border-radius:8px;padding:10px;margin-top:10px;font-size:12px;color:rgba(255,255,255,.6);text-align:center">
         🎁 <strong style="color:#fbbf24"><span id="ob-trial-days">7</span> jours d'essai Premium gratuit</strong> inclus
       </div>
-      <button class="ob-btn" data-i18n="launch" onclick="launchApp()">🚀 Lancer Konektem</button>
+      <button class="ob-btn" id="ob-launch-btn" data-i18n="launch" onclick="launchApp()">🚀 Lancer Konektem</button>
       <button class="ob-back" onclick="obBack(2)">← Retour</button>
     </div>
   </div>
@@ -210,8 +209,7 @@
           <button type="button" class="sb-item" onclick="nav('fonctionnalites',this)"><span class="ico"><svg><use href="#kt-icon-dashboard"/></svg></span><span data-shell-label="features">Fonctionnalités</span></button>
           <button type="button" class="sb-item" id="sb-rembours" onclick="showRemboursement()"><span class="ico"><svg><use href="#kt-icon-refresh"/></svg></span><span data-shell-label="refund">Remboursement</span></button>
           <button type="button" class="sb-item" onclick="showBizSwitchModal()" style="color:#60a5fa;"><span class="ico"><svg><use href="#kt-icon-store"/></svg></span><span data-shell-label="switchStore">Changer de boutique</span></button>
-          <button type="button" class="sb-item" onclick="fermerSession()" style="color:#f59e0b;"><span class="ico"><svg><use href="#kt-icon-clock"/></svg></span><span data-shell-label="closeShift">Fermer la session</span></button>
-          <button type="button" class="sb-item" onclick="changerCaissier()" style="color:#ef4444;"><span class="ico"><svg><use href="#kt-icon-refresh"/></svg></span><span data-shell-label="switchCashier">Changer de caissier</span></button>
+          <button type="button" class="sb-item" onclick="quitterSession()" style="color:#ef4444;"><span class="ico"><svg><use href="#kt-icon-refresh"/></svg></span><span>Se déconnecter</span></button>
           <button type="button" class="sb-item" onclick="quitterSession()" style="color:#ef4444;font-weight:700;"><span class="ico"><svg><use href="#kt-icon-logout"/></svg></span><span data-shell-label="exit">Quitter / Fermer</span></button>
           <button type="button" class="sb-item support-nav-item" onclick="showSosModal()" data-shell-aria="support"><span class="ico"><svg><use href="#kt-icon-help"/></svg></span><span data-shell-label="support">Support / Problème</span></button>
         </div>
@@ -315,7 +313,7 @@
 
       <!-- ── CLIENTS ── -->
       <div id="view-clients" class="view">
-        <div class="vhdr"><h2><svg aria-hidden="true"><use href="#kt-icon-users"/></svg><span data-shell-title="viewClients">Clients</span></h2><button class="btn-g" onclick="openClientMod()">+ Ajouter Client</button></div>
+        <div class="vhdr"><h2><svg aria-hidden="true"><use href="#kt-icon-users"/></svg><span data-shell-title="viewClients">Clients</span></h2><button class="btn-g" id="client-add-btn" onclick="openClientMod()">+ Ajouter Client</button></div>
         <div class="vbody">
           <div class="fi-row"><input class="fi" id="clientQ" data-shell-placeholder="searchClients" placeholder="Rechercher un client…" oninput="renderClients()"></div>
           <table class="dtable"><thead><tr><th>Client</th><th>Téléphone</th><th>Adresse</th><th>Total Achats</th><th>Actions</th></tr></thead><tbody id="clientBody"></tbody></table>
@@ -414,7 +412,6 @@
         <div class="vbody">
           <div class="set-sec"><h3>🏪 Boutique</h3>
             <div class="srow"><span class="slbl">Nom boutique</span><input class="sinp" id="s-biz" onchange="saveSet()"></div>
-            <div class="srow"><span class="slbl">Caissier</span><input class="sinp" id="s-cash" onchange="saveSet()"></div>
             <div class="srow"><span class="slbl" data-i18n="language">Langue</span><select class="ssel" id="s-lang" onchange="setLanguage(this.value);saveSet()"><option value="fr">Français</option><option value="en">English</option><option value="es">Español</option></select></div>
             <div class="srow"><span class="slbl" data-i18n="currency">Devise</span><select class="ssel" id="s-cur" onchange="saveSet()"><option value="HTG">HTG – Gourde Haïtienne</option><option value="USD">USD – Dollar Américain</option><option value="EUR">EUR – Euro</option><option value="DOP">DOP – Peso Dominicain</option></select></div>
             <div class="srow"><span class="slbl">Taxe (%)</span><input class="sinp" id="s-tax" type="number" onchange="saveSet()"></div>
@@ -435,22 +432,15 @@
             <div class="srow"><span class="slbl">Effacer toutes les données</span><button class="clear-btn" style="padding:7px 15px" onclick="resetData()">Tout effacer</button></div>
           </div>
 
-          <!-- SÉCURITÉ PROPRIÉTAIRE -->
+          <!-- COMPTE -->
           <div class="set-sec" id="sec-securite">
-            <h3>🔐 Sécurité Propriétaire</h3>
+            <h3>🔐 Sécurité du compte</h3>
             <div class="fg" style="margin-bottom:10px;">
-              <label class="flbl">Mot de passe écran login (👑 Accès Propriétaire)</label>
-              <div style="display:flex;gap:8px;margin-top:6px;">
-                <input class="finp" id="owner-pw-set" type="password"
-                  placeholder="Mot de passe actuel: RIVAYO2025"
-                  style="flex:1;">
-                <button class="btn-g" onclick="saveOwnerPw()" style="white-space:nowrap;padding:10px 14px;">
-                  💾 Changer
-                </button>
-              </div>
-              <div style="font-size:11px;color:var(--text3);margin-top:5px;">
-                Mo de passe defò: <strong>RIVAYO2025</strong> — Chanje li pou sekirite
-              </div>
+              <label class="flbl">Nouveau mot de passe</label>
+              <input class="finp" id="account-new-password" type="password" autocomplete="new-password" minlength="8" placeholder="8 caractères minimum">
+              <label class="flbl" style="margin-top:8px;">Confirmer le mot de passe</label>
+              <input class="finp" id="account-confirm-password" type="password" autocomplete="new-password" minlength="8" placeholder="Confirmez le nouveau mot de passe">
+              <button class="btn-g" type="button" onclick="changeAccountPassword()" style="margin-top:8px;">💾 Modifier mon mot de passe</button>
             </div>
           </div>
 
@@ -511,20 +501,9 @@
         </div>
         <div class="vbody">
           <div style="background:var(--accent-l);border:1px solid var(--accent-m);border-radius:var(--rsm);padding:12px 14px;font-size:13px;color:var(--accent-d);margin-bottom:16px;line-height:1.5;">
-            💡 <strong>Comment ça marche :</strong> Ajoutez les membres de votre équipe ici. Au démarrage de l'app, chaque caissier sélectionne son nom — les ventes lui seront attribuées dans les rapports.
+            💡 Chaque membre reçoit une invitation par email et utilise son propre compte Konektem.
           </div>
           <div class="emp-grid" id="empGrid"></div>
-          <div class="set-sec">
-            <h3>⚙️ Option de connexion</h3>
-            <div class="srow">
-              <span class="slbl">Demander qui travaille au démarrage</span>
-              <div class="tog" id="tog-login" onclick="togSet(this,'askLogin')"></div>
-            </div>
-            <div class="srow">
-              <span class="slbl">Demander à chaque ouverture de session</span>
-              <div class="tog" id="tog-login-always" onclick="togSet(this,'askLoginAlways')"></div>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -646,42 +625,27 @@
   <div class="mfooter"><button class="btn-cancel" onclick="closeMov('clientMov')">Annuler</button><button class="btn-g" onclick="saveClient()">💾 Enregistrer</button></div>
 </div></div>
 
-<!-- MODAL EMPLOYÉ -->
+<!-- MODAL INVITATION ÉQUIPE -->
 <div class="mov" id="empMov">
   <div class="modal" style="max-width:520px;">
-    <h3 id="empMTitle">Nouveau membre</h3>
+    <h3 id="empMTitle">Inviter un membre</h3>
     <div class="f2">
-      <div class="fg"><label class="flbl">Nom complet *</label><input class="finp" id="emp-name" placeholder="Ex: Marie Joseph"></div>
-      <div class="fg"><label class="flbl">PIN (4 chiffres) *</label><input class="finp" id="emp-pin" type="password" maxlength="4" placeholder="Ex: 1234" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')"></div>
+      <div class="fg"><label class="flbl">Nom complet *</label><input class="finp" id="emp-name" autocomplete="name" placeholder="Ex: Marie Joseph"></div>
+      <div class="fg"><label class="flbl">Email *</label><input class="finp" id="emp-email" type="email" autocomplete="email" placeholder="nom@exemple.com"></div>
     </div>
     <div class="f2">
-      <div class="fg"><label class="flbl">Nom d'utilisateur</label><input class="finp" id="emp-username" placeholder="Ex: marie"></div>
-      <div class="fg">
-        <label class="flbl">Mot de passe dashboard</label>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <input class="finp" id="emp-password" type="password" placeholder="Ex: Marie2025" style="flex:1;">
-          <button type="button" class="btn-o" onclick="toggleEmployeePasswordView()" style="padding:8px 10px;font-size:12px;min-width:80px;">Voir</button>
-        </div>
-      </div>
-    </div>
-    <div class="f2">
-      <div class="fg"><label class="flbl">Niveau d'accès</label>
-        <select class="fsel" id="emp-role" onchange="onEmpRoleChange()">
-          <option value="caissier">🧾 Caissier — accès limité</option>
-          <option value="vendeur">🛍️ Vendeur — accès vente</option>
-          <option value="gerant">👔 Gérant — accès étendu</option>
+      <div class="fg"><label class="flbl">Rôle</label>
+        <select class="fsel" id="emp-role">
+          <option value="cashier">🧾 Caissier</option>
+          <option value="seller">🛍️ Vendeur</option>
+          <option value="manager">👔 Gérant</option>
         </select>
       </div>
       <div class="fg"><label class="flbl">Téléphone</label><input class="finp" id="emp-tel" placeholder="509..."></div>
     </div>
-    <!-- Permissions détaillées -->
-    <div id="emp-perms-box" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px;">
-      <div style="font-size:11px;font-weight:700;color:var(--text3);letter-spacing:.6px;margin-bottom:8px;">PERMISSIONS</div>
-      <div id="emp-perms-list" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12px;"></div>
-    </div>
     <div class="mfooter">
       <button class="btn-cancel" onclick="closeMov('empMov')">Annuler</button>
-      <button class="btn-g" onclick="saveEmp()">💾 Enregistrer</button>
+      <button class="btn-g" onclick="saveEmp()">📧 Envoyer l’invitation</button>
     </div>
   </div>
 </div>
@@ -746,44 +710,6 @@
   <div id="scanResult" style="width:300px;margin-top:12px;min-height:48px;"></div>
 </div>
 
-
-<!-- ÉCRAN DE SÉLECTION CAISSIER -->
-<div class="login-screen hidden" id="login-screen">
-  <div class="login-card">
-    <div class="login-logo" style="display:flex;align-items:center;gap:10px;justify-content:center;"><svg width="40" height="40" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><rect width="40" height="40" rx="9" fill="#1a3a6b"/><text x="8" y="30" font-family="Arial Black,sans-serif" font-size="24" font-weight="900" fill="#4ade80">K</text></svg><span style="font-size:24px;font-weight:900;">Konekte<span style="color:#22c55e;">m</span></span></div>
-    <div class="login-sub" id="login-biz-name">Qui travaille aujourd'hui ?</div>
-    <div class="cashier-list" id="cashier-list"></div>
-    <button id="skip-login-btn" style="width:100%;padding:11px;border:none;border-radius:var(--rsm);background:rgba(255,255,255,.1);color:rgba(255,255,255,.6);font-size:13px;cursor:pointer;font-family:sans-serif;display:none;" onclick="skipLogin()">Continuer sans sélectionner</button>
-    <!-- Bouton propriétaire toujours visible -->
-    <div style="margin-top:16px;border-top:1px solid rgba(255,255,255,.1);padding-top:14px;">
-      <button onclick="showOwnerLogin()" style="width:100%;padding:10px;border:1px solid rgba(255,255,255,.15);border-radius:var(--rsm);background:transparent;color:rgba(255,255,255,.4);font-size:12px;cursor:pointer;font-family:sans-serif;">
-        👑 Accès Propriétaire Boutique
-      </button>
-    </div>
-  </div>
-</div>
-
-<!-- Modal accès propriétaire -->
-<div class="mov" id="ownerLoginMov" style="z-index:1100;">
-  <div class="modal" style="max-width:360px;text-align:center;">
-    <h3>👑 Accès Propriétaire Boutique</h3>
-    <p style="font-size:13px;color:var(--text3);margin:10px 0 18px;line-height:1.6;">
-      Entrez le mot de passe du propriétaire pour accéder à la gestion complète de cette boutique.
-    </p>
-    <div class="fg">
-      <input class="finp" id="owner-pw-inp" type="password" placeholder="Mot de passe propriétaire"
-        onkeydown="if(event.key==='Enter')checkOwnerPassword()">
-    </div>
-    <div id="owner-pw-err" style="color:var(--red);font-size:12px;min-height:18px;margin:8px 0;"></div>
-    <div class="mfooter">
-      <button class="btn-cancel" onclick="closeMov('ownerLoginMov')">Annuler</button>
-      <button class="btn-g" onclick="checkOwnerPassword()">🔓 Accéder</button>
-    </div>
-    <div style="margin-top:12px;font-size:11px;color:var(--text3);">
-      Mot de passe par défaut: <code style="background:var(--bg);padding:2px 6px;border-radius:4px;">RIVAYO2025</code>
-    </div>
-  </div>
-</div>
 
 <!-- ══════ BOTTOM NAV (mobile) ══════ -->
 <nav class="bottom-nav">
