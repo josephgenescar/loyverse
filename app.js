@@ -2181,6 +2181,7 @@ function checkoutCash(){
   if(!S.cart.length){ notif('Le panier est vide !','err'); return; }
   var tot=getTotalActuel();
   var recu=parseFloat(document.getElementById('renduInp').value)||0;
+  if(recu<=0)recu=tot;
   var rendu=Math.round(recu-tot);
 
   // Si montant saisi et insuffisant — bloquer
@@ -2204,6 +2205,7 @@ function checkoutCashMobile(){
   if(!S.cart.length){ notif('Le panier est vide !','err'); return; }
   var tot=getTotalActuel();
   var recu=parseFloat(document.getElementById('renduInpCs').value)||0;
+  if(recu<=0)recu=tot;
   var rendu=Math.round(recu-tot);
 
   if(recu>0 && rendu<0){
@@ -2462,7 +2464,7 @@ function checkout(method, montantRecu, rendu, clientInfo, paymentDetails){
     var userEmail2 = getSessionUserEmail();
     if(userEmail2) setTimeout(function(){ pushBizDataToSupabase(userEmail2); }, 1500);
   }
-  if(S.settings.showReceipt) showRecu(sale);
+  showRecu(sale);
   S.cart=[]; document.getElementById('discInp').value='';
   // Reset rendu box
   var rb=document.getElementById('rendu-box');
@@ -2500,6 +2502,34 @@ function showRecu(sale){
   window._currentReceipt = sale;
 }
 function print80mm(){ if(window._currentReceipt) printReceipt80mm(window._currentReceipt); else notif('Aucun reçu disponible','err'); }
+function shareReceipt(){
+  var sale=window._currentReceipt;
+  if(!sale){notif('Aucun reçu disponible','err');return;}
+  var lines=[
+    S.settings.bizname||'Konektem',
+    'Vente #'+sale.num+' · '+new Date(sale.date).toLocaleString('fr-FR'),
+    'Caissier: '+sale.cashier,
+    ''
+  ];
+  sale.items.forEach(function(item){lines.push(item.name+' ×'+item.qty+' — '+fmt(item.price*item.qty));});
+  lines.push('', 'Total: '+fmt(sale.total), 'Paiement: '+salePaymentLabel(sale));
+  if(sale.montantRecu)lines.push('Reçu: '+fmt(sale.montantRecu));
+  if(sale.rendu>0)lines.push('Rendu: '+fmt(sale.rendu));
+  lines.push('', S.settings.receiptmsg||'Merci pour votre confiance !');
+  var text=lines.join('\n');
+  if(navigator.share){
+    navigator.share({title:'Reçu de vente #'+sale.num,text:text}).catch(function(error){
+      if(error.name!=='AbortError')notif('Impossible de partager le reçu.','err');
+    });
+    return;
+  }
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){notif('Reçu copié pour le partager.','ok');})
+      .catch(function(){notif('Impossible de copier le reçu.','err');});
+    return;
+  }
+  notif('Le partage du reçu n’est pas disponible sur cet appareil.','err');
+}
 
 // ── INVENTORY ──
 function renderInv(){

@@ -250,7 +250,7 @@
               <div class="trow main"><span>TOTAL</span><span class="tv" id="tot">0 HTG</span></div>
             </div>
             <div class="disc-row"><input class="disc-inp" id="discInp" type="number" data-pos-placeholder="discountPercent" data-pos-aria="discountPercent" placeholder="Remise (%)" min="0" max="100" oninput="calcTot()"></div>
-            <div class="rendu-box" id="rendu-box">
+            <div class="rendu-box show" id="rendu-box">
               <div class="rendu-label"><svg aria-hidden="true"><use href="#kt-icon-banknote"/></svg><span data-pos-text="receivedCash">Montant reçu (espèces)</span></div>
               <div class="rendu-row">
                 <input class="rendu-inp" id="renduInp" type="number" placeholder="0" data-pos-aria="cashAmount" min="0" oninput="calcRendu()" onfocus="this.select()" onkeydown="if(event.key==='Enter')checkoutCash()">
@@ -260,16 +260,11 @@
                   <div class="rendu-val" id="renduVal">—</div>
                 </div>
               </div>
-              <button class="rendu-confirm" type="button" onclick="checkoutCash()"><svg aria-hidden="true"><use href="#kt-icon-check"/></svg><span data-pos-text="confirmCash">Confirmer paiement espèces</span></button>
             </div>
             <div class="pay-grid">
-              <button class="pbtn cash" type="button" onclick="showRenduBox()"><svg aria-hidden="true"><use href="#kt-icon-banknote"/></svg><span data-pos-text="cash">Espèces</span></button>
-              <button class="pbtn card" type="button" onclick="checkout('Carte')"><svg aria-hidden="true"><use href="#kt-icon-card"/></svg><span data-pos-text="card">Carte</span></button>
-              <button class="pbtn moncash digital-pay-btn" id="pay-moncash" type="button" onclick="beginDigitalPayment('moncash')" style="display:none"><svg aria-hidden="true"><use href="#kt-icon-scan"/></svg><span>MonCash</span></button>
-              <button class="pbtn digital-pay-btn" id="pay-natcash" type="button" onclick="beginDigitalPayment('natcash')" style="display:none"><svg aria-hidden="true"><use href="#kt-icon-scan"/></svg><span>NatCash</span></button>
+              <button class="pbtn encaisser" type="button" onclick="checkoutCash()"><svg aria-hidden="true"><use href="#kt-icon-check"/></svg><span data-pos-text="collect">ENCAISSER</span></button>
               <button class="pbtn credit" type="button" onclick="checkoutCredit()"><svg aria-hidden="true"><use href="#kt-icon-file"/></svg><span data-pos-text="credit">Crédit</span></button>
             </div>
-            <div class="payment-setup-hint" hidden><span data-payment-i18n="setupHint">Aucun QR actif. Configurez un QR dans Moyens de paiement.</span><span data-payment-i18n="loadError" hidden>Impossible de charger les moyens de paiement. Vérifiez le déploiement Netlify.</span><button class="btn-o" type="button" onclick="nav('payment-methods')" data-payment-i18n="settingsLink">Moyens de paiement</button><span data-payment-i18n="askOwner" hidden>Demandez au propriétaire de configurer un QR.</span></div>
             <button class="clear-btn" type="button" onclick="clearOrd()"><svg aria-hidden="true"><use href="#kt-icon-close"/></svg><span data-pos-text="clearOrder">Vider la commande</span></button>
           </div>
         </div>
@@ -418,7 +413,7 @@
           </div>
           <div class="set-sec"><h3>🧾 Reçus</h3>
             <div class="srow"><span class="slbl">Message pied de page</span><input class="sinp" id="s-msg" onchange="saveSet()"></div>
-            <div class="srow"><span class="slbl">Afficher reçu après vente</span><div class="tog on" id="tog-rec" onclick="togSet(this,'showReceipt')"></div></div>
+            <div class="srow"><span class="slbl">Reçu généré automatiquement après chaque vente</span></div>
           </div>
           <div class="set-sec"><h3>🗂️ Catégories</h3>
             <div class="srow"><span class="slbl">Ajouter catégorie</span><div style="display:flex;gap:6px"><input class="finp" id="newCat" placeholder="Nom catégorie" style="width:145px"><button class="btn-g" onclick="addCat()">Ajouter</button></div></div>
@@ -612,7 +607,7 @@
 </div>
 
 <!-- MODAL REÇU -->
-<div class="mov" id="recMov"><div class="modal" style="max-width:350px"><h3>🧾 Reçu de vente</h3><div id="recContent"></div><div class="mfooter"><button class="btn-cancel" onclick="closeMov('recMov')">Fermer</button><button class="btn-o" onclick="window.print()">🖨️ Normal</button><button class="btn-g" onclick="print80mm()">🧾 Thermique 80mm</button></div></div></div>
+<div class="mov" id="recMov"><div class="modal" style="max-width:350px"><h3>🧾 Reçu de vente</h3><div id="recContent"></div><div class="mfooter"><button class="btn-cancel" onclick="closeMov('recMov')">Fermer</button><button class="btn-o" onclick="shareReceipt()">Partager</button><button class="btn-o" onclick="window.print()">🖨️ Normal</button><button class="btn-g" onclick="print80mm()">🧾 Thermique 80mm</button></div></div></div>
 
 <!-- MODAL VENTE DETAIL -->
 <div class="mov" id="saleMov"><div class="modal"><h3 id="saleMTitle">Détail Vente</h3><div id="saleMBody"></div><div class="mfooter"><button class="btn-cancel" onclick="closeMov('saleMov')">Fermer</button><button class="btn-g" onclick="recuFromSale()">🧾 Voir Reçu</button></div></div></div>
@@ -746,7 +741,7 @@
       <div class="trow"><span data-pos-text="subtotal">Sous-total</span><span id="cs-st">0 HTG</span></div>
       <div class="trow main"><span>TOTAL</span><span class="tv" id="cs-tot">0 HTG</span></div>
     </div>
-    <div class="rendu-box" id="rendu-box-cs">
+    <div class="rendu-box show" id="rendu-box-cs">
       <div class="rendu-label"><svg aria-hidden="true"><use href="#kt-icon-banknote"/></svg><span data-pos-text="receivedCash">Montant reçu (espèces)</span></div>
       <div class="rendu-row">
         <input class="rendu-inp" id="renduInpCs" type="number" placeholder="0" data-pos-aria="cashAmount" min="0" oninput="calcRenduCs()" onfocus="this.select()" onkeydown="if(event.key==='Enter')checkoutCashMobile()">
@@ -756,16 +751,11 @@
           <div class="rendu-val" id="renduValCs">—</div>
         </div>
       </div>
-      <button class="rendu-confirm" type="button" onclick="checkoutCashMobile()"><svg aria-hidden="true"><use href="#kt-icon-check"/></svg><span data-pos-text="confirmCash">Confirmer paiement espèces</span></button>
     </div>
     <div class="pay-grid">
-      <button class="pbtn cash" type="button" onclick="checkoutCashMobile()"><svg aria-hidden="true"><use href="#kt-icon-banknote"/></svg><span data-pos-text="cash">Espèces</span></button>
-      <button class="pbtn card" type="button" onclick="checkout('Carte');closeCartSheet()"><svg aria-hidden="true"><use href="#kt-icon-card"/></svg><span data-pos-text="card">Carte</span></button>
-      <button class="pbtn moncash digital-pay-btn" id="pay-moncash-mobile" type="button" onclick="beginDigitalPayment('moncash')" style="display:none"><svg aria-hidden="true"><use href="#kt-icon-scan"/></svg><span>MonCash</span></button>
-      <button class="pbtn digital-pay-btn" id="pay-natcash-mobile" type="button" onclick="beginDigitalPayment('natcash')" style="display:none"><svg aria-hidden="true"><use href="#kt-icon-scan"/></svg><span>NatCash</span></button>
+      <button class="pbtn encaisser" type="button" onclick="checkoutCashMobile()"><svg aria-hidden="true"><use href="#kt-icon-check"/></svg><span data-pos-text="collect">ENCAISSER</span></button>
       <button class="pbtn credit" type="button" onclick="checkoutCredit();closeCartSheet()"><svg aria-hidden="true"><use href="#kt-icon-file"/></svg><span data-pos-text="credit">Crédit</span></button>
     </div>
-    <div class="payment-setup-hint" hidden><span data-payment-i18n="setupHint">Aucun QR actif. Configurez un QR dans Moyens de paiement.</span><span data-payment-i18n="loadError" hidden>Impossible de charger les moyens de paiement. Vérifiez le déploiement Netlify.</span><button class="btn-o" type="button" onclick="nav('payment-methods');closeCartSheet()" data-payment-i18n="settingsLink">Moyens de paiement</button><span data-payment-i18n="askOwner" hidden>Demandez au propriétaire de configurer un QR.</span></div>
     <button class="clear-btn" type="button" onclick="clearOrd();closeCartSheet()"><svg aria-hidden="true"><use href="#kt-icon-close"/></svg><span data-pos-text="clearCart">Vider le panier</span></button>
   </div>
 </div>
@@ -797,9 +787,9 @@ var APP_SHELL_I18N={
   es:{salesGroup:'Ventas',stockGroup:'Inventario',clientsGroup:'Clientes',financeGroup:'Finanzas',settingsGroup:'Ajustes',dashboard:'Panel',integration:'Integración de tienda',inventory:'Conteo de inventario',subscription:'Mi suscripción',backup:'Copia / Restaurar',features:'Funciones',refund:'Reembolsos',switchStore:'Cambiar de tienda',closeShift:'Cerrar sesión',switchCashier:'Cambiar de cajero',exit:'Salir',support:'Soporte',cart:'Carrito',reports:'Informes',backOffice:'Back office',install:'Instalar',quickSearch:'Buscar productos…',sidebarNavigation:'Navegación principal',openNavigation:'Abrir navegación',collapseSidebar:'Contraer navegación',expandSidebar:'Expandir navegación',closeCart:'Cerrar carrito',themeDark:'Activar modo oscuro',themeLight:'Activar modo claro',viewDashboard:'Panel',recentActivity:'Actividad reciente',viewInventory:'Productos',viewClients:'Clientes',viewFinance:'Salud financiera',viewBackOffice:'Back office',salesLastSevenDays:'Ventas — últimos 7 días',topProducts:'Productos principales',searchInventory:'Buscar productos…',searchClients:'Buscar clientes…',editProduct:'Editar producto',deleteProduct:'Eliminar producto',editClient:'Editar cliente',deleteClient:'Eliminar cliente'}
 };
 var APP_POS_I18N={
-  fr:{search:'Rechercher un article ou un code-barres…',scanner:'Scanner un code-barres',order:'Commande',emptyCart:'Panier vide',subtotal:'Sous-total',discount:'Remise',tax:'Taxe',discountPercent:'Remise (%)',receivedCash:'Montant reçu (espèces)',cashAmount:'Montant reçu',exact:'Exact',exactTitle:'Saisir le montant exact',change:'Rendu',confirmCash:'Confirmer paiement espèces',cash:'Espèces',card:'Carte',credit:'Crédit',clearOrder:'Vider la commande',clearCart:'Vider le panier',noProducts:'Aucun article trouvé.',soldOut:'Épuisé',lowStock:'Bas',removeItem:'Retirer cet article',decrease:'Réduire la quantité',increase:'Augmenter la quantité'},
-  en:{search:'Search products or barcode…',scanner:'Scan a barcode',order:'Order',emptyCart:'Your cart is empty',subtotal:'Subtotal',discount:'Discount',tax:'Tax',discountPercent:'Discount (%)',receivedCash:'Cash received',cashAmount:'Cash received',exact:'Exact',exactTitle:'Enter the exact amount',change:'Change',confirmCash:'Confirm cash payment',cash:'Cash',card:'Card',credit:'Credit',clearOrder:'Clear order',clearCart:'Clear cart',noProducts:'No products found.',soldOut:'Out of stock',lowStock:'Low stock',removeItem:'Remove this item',decrease:'Decrease quantity',increase:'Increase quantity'},
-  es:{search:'Buscar artículo o código de barras…',scanner:'Escanear un código de barras',order:'Pedido',emptyCart:'El carrito está vacío',subtotal:'Subtotal',discount:'Descuento',tax:'Impuesto',discountPercent:'Descuento (%)',receivedCash:'Efectivo recibido',cashAmount:'Efectivo recibido',exact:'Exacto',exactTitle:'Introducir el importe exacto',change:'Cambio',confirmCash:'Confirmar pago en efectivo',cash:'Efectivo',card:'Tarjeta',credit:'Crédito',clearOrder:'Vaciar el pedido',clearCart:'Vaciar el carrito',noProducts:'No se encontraron artículos.',soldOut:'Agotado',lowStock:'Stock bajo',removeItem:'Eliminar este artículo',decrease:'Reducir cantidad',increase:'Aumentar cantidad'}
+  fr:{search:'Rechercher un article ou un code-barres…',scanner:'Scanner un code-barres',order:'Commande',emptyCart:'Panier vide',subtotal:'Sous-total',discount:'Remise',tax:'Taxe',discountPercent:'Remise (%)',receivedCash:'Montant reçu (espèces)',cashAmount:'Montant reçu',exact:'Exact',exactTitle:'Saisir le montant exact',change:'Rendu',confirmCash:'Confirmer paiement espèces',cash:'Espèces',card:'Carte',collect:'ENCAISSER',credit:'Crédit',clearOrder:'Vider la commande',clearCart:'Vider le panier',noProducts:'Aucun article trouvé.',soldOut:'Épuisé',lowStock:'Bas',removeItem:'Retirer cet article',decrease:'Réduire la quantité',increase:'Augmenter la quantité'},
+  en:{search:'Search products or barcode…',scanner:'Scan a barcode',order:'Order',emptyCart:'Your cart is empty',subtotal:'Subtotal',discount:'Discount',tax:'Tax',discountPercent:'Discount (%)',receivedCash:'Cash received',cashAmount:'Cash received',exact:'Exact',exactTitle:'Enter the exact amount',change:'Change',confirmCash:'Confirm cash payment',cash:'Cash',card:'Card',collect:'CHECK OUT',credit:'Credit',clearOrder:'Clear order',clearCart:'Clear cart',noProducts:'No products found.',soldOut:'Out of stock',lowStock:'Low stock',removeItem:'Remove this item',decrease:'Decrease quantity',increase:'Increase quantity'},
+  es:{search:'Buscar artículo o código de barras…',scanner:'Escanear un código de barras',order:'Pedido',emptyCart:'El carrito está vacío',subtotal:'Subtotal',discount:'Descuento',tax:'Impuesto',discountPercent:'Descuento (%)',receivedCash:'Efectivo recibido',cashAmount:'Efectivo recibido',exact:'Exacto',exactTitle:'Introducir el importe exacto',change:'Cambio',confirmCash:'Confirmar pago en efectivo',cash:'Efectivo',card:'Tarjeta',collect:'COBRAR',credit:'Crédito',clearOrder:'Vaciar el pedido',clearCart:'Vaciar el carrito',noProducts:'No se encontraron artículos.',soldOut:'Agotado',lowStock:'Stock bajo',removeItem:'Eliminar este artículo',decrease:'Reducir cantidad',increase:'Aumentar cantidad'}
 };
 function posIcon(name){
   return '<svg aria-hidden="true" focusable="false"><use href="#kt-icon-'+name+'"/></svg>';

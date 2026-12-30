@@ -155,7 +155,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .disc-inp{flex:1;border:1.5px solid var(--border);border-radius:var(--rxs);padding:7px 9px;font-family:sans-serif;font-size:12px;outline:none;background:var(--bg);transition:border-color .15s;}
 .disc-inp:focus{border-color:var(--accent);}
 .disc-inp::placeholder{color:var(--text3);}
-.pay-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;}
+.pay-grid{display:grid;grid-template-columns:1fr;gap:5px;}
 .pbtn{padding:10px 6px;border-radius:var(--rxs);border:none;cursor:pointer;font-family:sans-serif;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:4px;transition:all .15s;}
 .pbtn:hover{opacity:.88;transform:translateY(-1px);}
 .pbtn.cash{background:#16a34a;color:#fff;}
@@ -819,9 +819,12 @@ body.sidebar-compact .support-nav-item{width:52px;margin:6px auto;}
 .trow.main .tv{color:var(--kt-emerald-700);font-size:18px;}
 .disc-inp{min-height:44px;padding:0 12px;background:var(--bg);font:500 13px var(--kt-font-body);}
 .pay-grid{gap:8px;}
+.pay-grid,.cs-foot .pay-grid{grid-template-columns:1fr;}
 .pbtn{min-height:48px;padding:8px;border-radius:var(--kt-radius-sm);font:700 12px var(--kt-font-body);}
 .pbtn svg{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;}
 .pbtn.cash{background:var(--kt-emerald-700);}
+.pbtn.encaisser{min-height:54px;background:var(--kt-emerald-700);color:#fff;font-size:15px;letter-spacing:.04em;box-shadow:0 4px 12px rgba(16,120,74,.22);}
+.pbtn.encaisser:hover{background:var(--kt-emerald-600);}
 .pbtn.card{background:var(--kt-blue-700);}
 .pbtn.moncash{background:var(--kt-blue-800);}
 .pbtn.digital-pay-btn:not(.moncash){background:var(--kt-blue-700);color:#fff;}
