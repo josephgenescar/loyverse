@@ -134,8 +134,9 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
 .table-wrap::-webkit-scrollbar{width:10px;height:12px;}
 .table-wrap::-webkit-scrollbar-track{background:var(--surface2);}
 .table-wrap::-webkit-scrollbar-thumb{background:var(--border2);border-radius:6px;}
-#users-table{min-width:0;width:100%;table-layout:fixed;}
+#users-table{min-width:1120px;width:100%;table-layout:auto;}
 #users-table th,#users-table td{padding-left:8px;padding-right:8px;white-space:normal;overflow-wrap:anywhere;}
+#users-table th{white-space:nowrap;}
 #users-table th:nth-child(1),#users-table td:nth-child(1){width:18%;}
 #users-table th:nth-child(2),#users-table td:nth-child(2){width:9%;}
 #users-table th:nth-child(3),#users-table td:nth-child(3){width:12%;}
