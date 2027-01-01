@@ -32,6 +32,14 @@ function validToken(token) {
   return crypto.timingSafeEqual(Buffer.from(parts[2]), Buffer.from(expected)) && Number(parts[1]) > Date.now();
 }
 
+function getVerifiedAdminUsername(token) {
+  if (!process.env.ADMIN_USER || !process.env.ADMIN_SESSION_SECRET || !validToken(token)) return null;
+  const username = String(token).split('.')[0];
+  return username === process.env.ADMIN_USER ? username : null;
+}
+
+exports.getVerifiedAdminUsername = getVerifiedAdminUsername;
+
 exports.handler = async function(event) {
   if (event.httpMethod === 'OPTIONS') return response(200, { ok: true });
   if (event.httpMethod !== 'POST') return response(405, { error: 'POST selman.' });

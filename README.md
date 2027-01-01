@@ -84,6 +84,21 @@ Repons la dwe retounen `checkout_url` ak `orderId`.
 
 Webhook la se `http://localhost:8888/webhook/4poch`. Dashboard 4Poch pa ka voye webhook nan localhost dirèkteman; itilize yon tunnel public pandan dev oswa teste webhook `4Poch → Test Webhook` sou yon URL deploy Netlify.
 
+## Web Push pou administratè platfòm ak pwopriyetè biznis
+
+Push web la voye prezans anplwaye, lavant, ranbousman, alèt stock ba, depans ak salè bay pwopriyetè biznis la. Li voye nouvo enskripsyon, abònman Premium konfime, fen esè gratis la, rapèl 3 jou anvan abònman an fini, ak fen abònman an bay administratè platfòm la. Alèt platfòm yo mache menm lè Admin Panel la fèmen.
+
+Anvan itilize:
+
+1. Kouri oswa rekouri `supabase-push-notifications.sql` nan Supabase SQL Editor pou kreye tab push yo, tankou abònman push administratè a.
+2. Kouri `npx web-push generate-vapid-keys` pou kreye kle VAPID yo; mete `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, ak `VAPID_SUBJECT` nan Netlify. Kenbe kle prive a kòm secret; pa mete l nan frontend oswa nan Git.
+3. Mete `SUPABASE_SERVICE_KEY` nan Netlify kòm secret environment variable.
+4. Asire `ADMIN_USER`, `ADMIN_PASSWORD`, ak `ADMIN_SESSION_SECRET` konfigire pou Admin Panel la.
+5. Konekte sou `admin.html`, peze **Alertes**, epi aksepte pèmisyon navigatè a. Pou alèt biznis, pwopriyetè a ale nan Paramètres → Notifications → Activer.
+6. Fonksyon siveyans lan tcheke esè ak abònman yo chak èdtan sou Netlify. Li itilize `trial_start`/`trial_days` (7 jou si pa gen valè) epi menm dire 30/365 jou aplikasyon an itilize pou Premium.
+
+Pou Netlify Dev, mete menm varyab yo nan `.env` epi rekòmanse `netlify dev`. Netlify Dev pa egzekite fonksyon pwograme yo otomatikman; alèt ki depann de lè a teste sou Netlify apre deplwaman. `.env` pa dwe commit.
+
 ## QR MonCash et NatCash des commerçants
 
 Exécutez `supabase-payment-methods.sql` dans le SQL Editor Supabase avant le déploiement. Cette migration crée `payment_methods`, les politiques RLS par utilisateur, le bucket privé `merchant-payment-qr` et les champs de confirmation des ventes cloud.

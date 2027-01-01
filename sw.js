@@ -1,5 +1,5 @@
-// Konektem Service Worker v1778104005
-var CACHE_NAME = 'konektem-v1778104005';
+// Konektem Service Worker v1778104007
+var CACHE_NAME = 'konektem-v1778104007';
 var STATIC_FILES = ['/', '/index.html', '/app.html', '/app.js', '/manifest.json', '/app.js',
   '/status.html'];
 
@@ -28,12 +28,26 @@ self.addEventListener('message', function(event) {
   });
 });
 
+self.addEventListener('push', function(event) {
+  var payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch(error) {}
+  event.waitUntil(self.registration.showNotification(payload.title || 'Konektem', {
+    body: payload.body || 'Nouvo aktivite nan biznis ou.',
+    icon: '/manifest-icon.png',
+    badge: '/manifest-icon.png',
+    tag: payload.tag || 'konektem-push',
+    data: {url: payload.url || '/app.html'},
+    renotify: true
+  }));
+});
+
 self.addEventListener('notificationclick', function(event) {
   event.notification.close();
   if(event.action === 'wa') { event.waitUntil(clients.openWindow('https://wa.me/50948868964')); return; }
-  event.waitUntil(clients.matchAll({type:'window'}).then(function(list){
-    for(var i=0;i<list.length;i++){ if(list[i].url.includes('app.html')){ list[i].focus(); return; } }
-    return clients.openWindow('/app.html');
+  var targetUrl = new URL(event.notification.data && event.notification.data.url || '/app.html', self.location.origin).href;
+  event.waitUntil(clients.matchAll({type:'window', includeUncontrolled:true}).then(function(list){
+    for(var i=0;i<list.length;i++){ if(list[i].url.startsWith(self.location.origin)){ list[i].navigate(targetUrl); return list[i].focus(); } }
+    return clients.openWindow(targetUrl);
   }));
 });
 

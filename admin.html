@@ -788,26 +788,110 @@ function initAdmin(){
 
 var ADMIN_ALERT_KEY = 'konektem_admin_alert_state';
 var adminAlertReady = false;
+var adminPushEnabled = false;
 
-function enableAdminNotifications(){
-  if(!('Notification' in window)){
-    notif('Ce navigateur ne prend pas en charge les notifications.', 'err');
+function adminPushRequest(action, data){
+  var token=sessionStorage.getItem('konektem_admin_token')||'';
+  return fetch('/.netlify/functions/push-notifications?action='+encodeURIComponent(action),{
+    method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+    body:JSON.stringify(data||{})
+  }).then(function(response){
+    return response.json().then(function(result){
+      if(!response.ok)throw new Error(result.error||'Impossible de configurer les alertes push.');
+      return result;
+    });
+  });
+}
+
+function adminPushApplicationKey(value){
+  var padding='='.repeat((4-value.length%4)%4);
+  var raw=atob((value+padding).replace(/-/g,'+').replace(/_/g,'/'));
+  var output=new Uint8Array(raw.length);
+  for(var i=0;i<raw.length;i++)output[i]=raw.charCodeAt(i);
+  return output;
+}
+
+function setAdminPushButton(enabled){
+  var button=document.getElementById('notify-btn');
+  adminPushEnabled=enabled;
+  if(button)button.innerHTML='<svg aria-hidden="true"><use href="#kt-icon-bell"/></svg><span>'+(enabled?'Push actif':'Alertes')+'</span>';
+}
+
+function refreshAdminPushStatus(){
+  if(!('serviceWorker' in navigator)||!('PushManager' in window))return;
+  navigator.serviceWorker.register('/sw.js').then(function(){
+    return navigator.serviceWorker.ready;
+  }).then(function(registration){
+    return registration.pushManager.getSubscription();
+  }).then(function(subscription){
+    if(!subscription){setAdminPushButton(false);return;}
+    return adminPushRequest('platform-subscribe',{subscription:subscription.toJSON()})
+      .then(function(){setAdminPushButton(true);})
+      .catch(function(error){
+        setAdminPushButton(false);
+        console.warn('[Admin Push] Could not sync subscription:',error.message);
+      });
+  }).catch(function(error){
+    setAdminPushButton(false);
+    console.warn('[Admin Push] Could not inspect subscription:',error.message);
+  });
+}
+
+async function enableAdminNotifications(){
+  if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){
+    showToast('Ce navigateur ne prend pas en charge le push web.','error');
     return;
   }
-  Notification.requestPermission().then(function(permission){
-    if(permission === 'granted'){
-      notif('Notifications du navigateur activées.', 'ok');
-      new Notification('Konektem Admin', { body:'Vous recevrez des alertes pour les nouveaux clients et paiements.' });
-      document.getElementById('notify-btn').innerHTML = '<svg aria-hidden="true"><use href="#kt-icon-bell"/></svg><span>Actives</span>';
-    } else {
-      notif('Le navigateur n’a pas autorisé les notifications.', 'err');
+  try{
+    var registration=await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    var existing=await registration.pushManager.getSubscription();
+    if(existing){
+      await adminPushRequest('platform-unsubscribe',{endpoint:existing.endpoint});
+      await existing.unsubscribe();
+      setAdminPushButton(false);
+      showToast('Alertes push de la plateforme désactivées.','success');
+      return;
     }
+    var permission=Notification.permission;
+    if(permission!=='granted')permission=await Notification.requestPermission();
+    if(permission!=='granted')throw new Error('Autorisez les notifications dans votre navigateur.');
+    var configResponse=await fetch('/.netlify/functions/push-notifications?action=config');
+    var config=await configResponse.json();
+    if(!configResponse.ok)throw new Error(config.error||'Configuration push indisponible.');
+    var subscription=await registration.pushManager.subscribe({
+      userVisibleOnly:true,
+      applicationServerKey:adminPushApplicationKey(config.publicKey)
+    });
+    await adminPushRequest('platform-subscribe',{subscription:subscription.toJSON()});
+    setAdminPushButton(true);
+    showToast('Alertes push plateforme activées.','success');
+  }catch(error){
+    showToast(error.message||'Impossible d’activer les alertes push.','error');
+  }
+}
+
+function sendAdminPlatformEvent(eventId, details){
+  var token=sessionStorage.getItem('konektem_admin_token')||'';
+  return fetch('/.netlify/functions/push-notifications?action=platform-event',{
+    method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+    body:JSON.stringify({
+      type:'platform_subscription_started',
+      eventId:eventId,
+      details:details||{}
+    })
+  }).then(function(response){
+    if(!response.ok)return response.text().then(function(text){throw new Error(text||'Push request refused.');});
+  }).catch(function(error){
+    console.warn('[Admin Push] Subscription notification failed:',error.message);
   });
 }
 
 function notifyAdmin(title, message){
   notif(title + ' — ' + message, 'ok');
-  if('Notification' in window && Notification.permission === 'granted'){
+  if(!adminPushEnabled && 'Notification' in window && Notification.permission === 'granted'){
     new Notification(title, { body: message });
   }
 }
@@ -822,8 +906,7 @@ function writeAdminAlertState(state){
 }
 
 function initAdminAlerts(){
-  var button = document.getElementById('notify-btn');
-  if('Notification' in window && Notification.permission === 'granted' && button) button.innerHTML = '<svg aria-hidden="true"><use href="#kt-icon-bell"/></svg><span>Actives</span>';
+  refreshAdminPushStatus();
   if(window._adminAlertTimer) clearInterval(window._adminAlertTimer);
   window._adminAlertTimer = setInterval(checkAdminAlerts, 30000);
   setTimeout(function(){ checkAdminAlerts(true); }, 2000);
@@ -1481,9 +1564,13 @@ function activateUser(id, email){
   if(!confirm('Activer Premium pour ' + email + ' ?')) return;
   console.log('[Admin] Activation Premium pour id='+id+' email='+email);
   supaFetch('konektem_users?id=eq.'+id, 'PATCH', {
-    plan:'premium', status:'active', premium_date: new Date().toISOString()
+    plan:'premium', status:'active', premium_date: new Date().toISOString(),
+    premium_plan:'mensuel'
   }, 'return=minimal')
   .then(function(){
+    sendAdminPlatformEvent('admin-activation:'+id+':'+Date.now(),{
+      email:email,plan:'mensuel',source:'admin'
+    });
     notif('Premium activé pour ' + email, 'ok');
     logAction('premium', 'Premium activé pour ' + email);
     loadUsers();
@@ -1665,13 +1752,21 @@ function filterPayments(){
 
 function confirmPayment(id, email){
   if(!confirm('Confirmer le paiement de ' + email + ' et activer Premium ?')) return;
+  var payment=allPayments.find(function(row){return String(row.id)===String(id);})||{};
   // Update payment status
   supaUpdate('konektem_payments', 'id=eq.'+id, { status:'confirmed', confirmed_at: new Date().toISOString() })
   .then(function(){
     // Activer premium pour cet utilisateur
-    return supaUpdate('konektem_users', 'email=eq.'+email, { plan:'premium', status:'active', premium_date: new Date().toISOString() });
+    return supaUpdate('konektem_users', 'email=eq.'+email, {
+      plan:'premium', status:'active', premium_date:new Date().toISOString(),
+      premium_plan:payment.plan||'mensuel', premium_order_id:payment.order_id||id
+    });
   })
   .then(function(){
+    sendAdminPlatformEvent('platform-payment:'+String(payment.order_id||id),{
+      email:email,plan:payment.plan||'mensuel',amount:payment.amount||0,
+      currency:'HTG',paymentId:payment.order_id||id
+    });
     notif('Paiement confirmé et Premium activé pour ' + email, 'ok');
     logAction('payment', 'Paiement confirmé pour ' + email);
     loadPayments();
@@ -1711,12 +1806,20 @@ function savePayment(){
     confirmed_at: new Date().toISOString()
   };
   if(!data.user_email){ notif('Email requis', 'err'); return; }
+  var eventId='admin-payment:'+Date.now();
   supaInsert('konektem_payments', data)
   .then(function(){
     // Activer premium auto
-    return supaUpdate('konektem_users', 'email=eq.'+data.user_email, { plan:'premium', premium_date: new Date().toISOString() });
+    return supaUpdate('konektem_users', 'email=eq.'+data.user_email, {
+      plan:'premium',status:'active',premium_date:new Date().toISOString(),
+      premium_plan:data.plan,premium_order_id:eventId
+    });
   })
   .then(function(){
+    sendAdminPlatformEvent(eventId,{
+      email:data.user_email,plan:data.plan,amount:data.amount,
+      currency:'HTG',paymentId:eventId
+    });
     notif('Paiement enregistré et Premium activé.', 'ok');
     closeModal('pay-modal');
     loadPayments();

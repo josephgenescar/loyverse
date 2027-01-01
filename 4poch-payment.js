@@ -3,6 +3,7 @@
 const https = require('https');
 const crypto = require('crypto');
 const { URL } = require('url');
+const pushNotifications = require('./push-notifications');
 
 var SUPA_URL = process.env.SUPABASE_URL || 'https://mnpgapvltdrpztnjmeie.supabase.co';
 var SUPA_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY || '';
@@ -164,6 +165,13 @@ exports.handler = async function(event){
           confirmed_at: new Date().toISOString()
         });
         await activatePremium(body.email || '', body.plan || 'mensuel', paymentId);
+        await pushNotifications.notifyPlatformAdmins('platform-payment:'+paymentId,'platform_payment',{
+          paymentId: paymentId,
+          amount: payment.amount || 0,
+          currency: 'USD',
+          email: body.email || '',
+          plan: body.plan || 'mensuel'
+        }).catch(function(error){console.warn('[4Poch] Platform payment push failed:',error.message);});
         return {
           statusCode: 200,
           headers: Object.assign({}, CORS, {'Content-Type': 'application/json'}),

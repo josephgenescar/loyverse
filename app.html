@@ -420,7 +420,8 @@
             <div id="catList" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:9px"></div>
           </div>
           <div class="set-sec"><h3>🔔 Notifications</h3>
-            <div class="srow"><span class="slbl">Alertes stock bas</span><button class="btn-o" onclick="requestNotifPermission()" style="padding:6px 12px;font-size:12px;">Activer</button></div>
+            <div class="srow"><span class="slbl">Alertes push de l’équipe (propriétaire seulement)</span><button class="btn-o" id="push-notification-btn" onclick="requestNotifPermission()" style="padding:6px 12px;font-size:12px;">Activer</button></div>
+            <div id="push-notification-status" style="font-size:12px;color:var(--text3);padding:4px 0;">Alertes de présence, ventes, remboursements et stock.</div>
             <div id="rate-display" style="display:none;font-size:13px;color:var(--accent-d);font-weight:700;padding:6px 0;"></div>
           </div>
           <div class="set-sec"><h3>⚠️ Données</h3>

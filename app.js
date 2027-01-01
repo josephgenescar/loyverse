@@ -641,6 +641,8 @@ function bootstrapMembership(){
         S.settings.businessId=member.business_id;
         S.settings.cashier=member.name;
         save();
+      startAttendanceLog(member.name, member.role, 'in');
+      refreshPushNotificationStatus();
       return member;
     });
   }).catch(function(error){
@@ -1340,13 +1342,16 @@ function syncSaleToCloud(sale){
         .then(function(rows){
           if(!rows.some(function(row){return row.cashier_user_id===AUTH_USER_ID;}))
             throw new Error('Une vente portant le même identifiant existe déjà.');
-          sale.syncPending=false;save();return true;
+          sale.syncPending=false;save();
+          sendOwnerPush('sale','sale:'+sale.id,{saleNo:sale.num,amount:sale.total});
+          return true;
         });
     }
     if(!response.ok) throw new Error('Enregistrement de la vente refusé ('+response.status+').');
     sale.syncPending=false;
     save();
     console.log('[Sync] Vente enregistrée:',sale.num);
+    sendOwnerPush('sale','sale:'+sale.id,{saleNo:sale.num,amount:sale.total});
     return true;
   })
   .catch(function(error){
@@ -1784,6 +1789,7 @@ function startAttendanceLog(name, role, action){
     existing.durationMin = Math.max(1, Math.round((now - new Date(existing.start)) / 60000));
     existing.status = 'sortie';
     save();
+    sendOwnerPush('attendance_out','attendance:'+existing.id+':out',{});
     return existing;
   }
   var entry = {
@@ -1799,6 +1805,7 @@ function startAttendanceLog(name, role, action){
   S.attendance.unshift(entry);
   if(S.attendance.length > 50) S.attendance = S.attendance.slice(0, 50);
   save();
+  if(action === 'in') sendOwnerPush('attendance_in','attendance:'+entry.id+':in',{});
   return entry;
 }
 
@@ -3022,6 +3029,7 @@ function applyRoleRestrictions(role){
 
 function quitterSession(){
   closeSb();
+  if(CURRENT_MEMBERSHIP) startAttendanceLog(CURRENT_MEMBERSHIP.name,CURRENT_MEMBERSHIP.role,'out');
   clearAuthSession();
   localStorage.removeItem('konektem_membership');
   window.location.replace('index.html');
@@ -3185,6 +3193,7 @@ function applyRefund(sale,reason){
     save();renderProds();renderRecu();
     var modal=document.getElementById('rembMov');if(modal)modal.remove();
     var retour=document.getElementById('retourMov');if(retour)retour.remove();
+    sendOwnerPush('refund','refund:'+sale.id,{saleNo:sale.num,amount:sale.total});
     notif('✅ Remboursement #'+sale.num+' — '+fmt(sale.total)+' — Stock rétabli','ok');
     showRecuRemboursement(sale);
     pullFromCloud();
@@ -3424,7 +3433,124 @@ function addCat(){ if(!can('articles')){notif('Accès refusé.','err');return;}v
 function renderCatList(){ document.getElementById('catList').innerHTML=S.categories.map(function(c){return '<div style="display:inline-flex;align-items:center;gap:4px;background:var(--accent-l);border:1px solid var(--accent-m);border-radius:20px;padding:3px 11px;font-size:12px;font-weight:700;color:var(--accent-d)">'+c+'<span style="cursor:pointer;margin-left:3px;color:var(--text3)" onclick="delCat(\''+c+'\')">✕</span></div>';}).join(''); }
 function delCat(cat){ if(!can('articles')){notif('Accès refusé.','err');return;}if(S.products.some(function(p){return p.category===cat;})){notif('Catégorie utilisée!','err');return;}S.categories=S.categories.filter(function(x){return x!==cat;});save();renderCatList();renderCatBar(); }
 function resetData(){ if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}if(!confirm('Effacer TOUTES les données?'))return;localStorage.removeItem(businessCacheKey(AUTH_USER_ID,CURRENT_BIZ_ID));location.reload(); }
-function requestNotifPermission(){ if(!('Notification' in window)){notif('Non supporté','err');return;}Notification.requestPermission().then(function(p){if(p==='granted'){notif('✅ Notifications activées','ok');new Notification('Konektem',{body:'Alertes stock activées!'});}else notif('Refusé','err');}); }
+function pushApplicationKey(value){
+  var padding='='.repeat((4-value.length%4)%4);
+  var base64=(value+padding).replace(/-/g,'+').replace(/_/g,'/');
+  var raw=atob(base64), output=new Uint8Array(raw.length);
+  for(var i=0;i<raw.length;i++) output[i]=raw.charCodeAt(i);
+  return output;
+}
+
+function updatePushNotificationUI(enabled, message){
+  var button=document.getElementById('push-notification-btn');
+  var status=document.getElementById('push-notification-status');
+  if(button)button.textContent=enabled?'Dezaktive':'Aktive';
+  if(status)status.textContent=message;
+}
+
+function refreshPushNotificationStatus(){
+  if(!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner') return;
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)) return;
+  navigator.serviceWorker.ready.then(function(registration){
+    return registration.pushManager.getSubscription();
+  }).then(function(subscription){
+    if(subscription) updatePushNotificationUI(true,'Alèt push aktive sou aparèy sa a pou aktivite ekip la.');
+  }).catch(function(error){console.warn('[Push] Could not inspect subscription:',error.message);});
+}
+
+function pushApiRequest(action,method,data){
+  return ensureAuthSession().then(function(){
+    return fetch('/.netlify/functions/push-notifications?action='+encodeURIComponent(action),{
+      method:method,
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+AUTH_ACCESS_TOKEN},
+      body:data==null?undefined:JSON.stringify(data)
+    });
+  }).then(function(response){
+    return response.json().then(function(result){
+      if(!response.ok)throw new Error(result.error||'Demann push la pa mache.');
+      return result;
+    });
+  });
+}
+
+async function requestNotifPermission(){
+  if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){
+    notif('Navigatè sa a pa sipòte push web.','err');
+    return;
+  }
+  if(!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner'){
+    notif('Se pwopriyetè a sèlman ki ka aktive alèt pou ekip la.','err');
+    return;
+  }
+  if(!window.isSecureContext){
+    notif('Push bezwen HTTPS oswa localhost.','err');
+    return;
+  }
+  try{
+    var permission=await Notification.requestPermission();
+    if(permission!=='granted'){
+      updatePushNotificationUI(false,'Pèmisyon navigatè a pa aktive. Pèmèt notifikasyon nan paramèt navigatè a.');
+      notif('Pèmèt notifikasyon nan navigatè a pou kontinye.','err');
+      return;
+    }
+    var registration=await navigator.serviceWorker.ready;
+    var existing=await registration.pushManager.getSubscription();
+    if(existing){
+      await pushApiRequest('unsubscribe','POST',{businessId:CURRENT_BIZ_ID,endpoint:existing.endpoint});
+      await pushApiRequest('unsubscribe','POST',{businessId:'__platform__',endpoint:existing.endpoint});
+      await existing.unsubscribe();
+      updatePushNotificationUI(false,'Alèt push pou pwopriyetè a dezaktive.');
+      notif('Alèt push dezaktive.','ok');
+      return;
+    }
+    var config=await pushApiRequest('config','GET');
+    var subscription=await registration.pushManager.subscribe({
+      userVisibleOnly:true,
+      applicationServerKey:pushApplicationKey(config.publicKey)
+    });
+    var subscriptionData=subscription.toJSON();
+    await pushApiRequest('subscribe','POST',{
+      businessId:CURRENT_BIZ_ID,subscription:subscriptionData
+    });
+    if(config.platformAdmin){
+      await pushApiRequest('subscribe','POST',{
+        businessId:'__platform__',subscription:subscriptionData
+      });
+    }
+    updatePushNotificationUI(true,'Alèt push ekip la aktive sou aparèy sa a.');
+    notif('✅ Alèt push ekip la aktive.','ok');
+  }catch(error){
+    console.error('[Push] Permission flow failed:',error.message);
+    notif(error.message||'Pa t kapab aktive push.','err');
+  }
+}
+
+function sendOwnerPush(type,eventId,details){
+  var ownerFinanceEvent=CURRENT_MEMBERSHIP&&CURRENT_MEMBERSHIP.role==='owner'
+    && ['expense','payroll','withdrawal'].includes(type);
+  if(!navigator.onLine||!CURRENT_MEMBERSHIP
+    || (CURRENT_MEMBERSHIP.role==='owner'&&!ownerFinanceEvent)) return Promise.resolve(false);
+  var authToken=AUTH_ACCESS_TOKEN;
+  return ensureAuthSession().then(function(){
+    return fetch('/.netlify/functions/push-notifications?action=event',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+(AUTH_ACCESS_TOKEN||authToken)},
+      keepalive:true,
+      body:JSON.stringify({
+        businessId:CURRENT_BIZ_ID,
+        eventId:String(eventId),
+        type:type,
+        details:details||{}
+      })
+    });
+  }).then(function(response){
+    if(!response.ok) return response.text().then(function(text){throw new Error(text||'Push request refused.');});
+    return true;
+  }).catch(function(error){
+    console.warn('[Push] Owner alert failed:',error.message);
+    return false;
+  });
+}
 
 // ── REÇU ──
 function recuFromSale(){ if(S.viewSale){closeMov('saleMov');showRecu(S.viewSale);} }
@@ -3610,10 +3736,12 @@ function openOwnerWithdrawalForm(){
       if(!proceed)return false;
     }
     if(!S.retraits)S.retraits=[];
-    S.retraits.unshift({id:uid(),date:new Date().toISOString(),description:desc,amount:amount});
+    var withdrawal={id:uid(),date:new Date().toISOString(),description:desc,amount:amount};
+    S.retraits.unshift(withdrawal);
     save();
     renderFinance();
     if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());
+    sendOwnerPush('withdrawal','withdrawal:'+withdrawal.id,{amount:amount});
     notif('🏦 Retrait enregistré','ok');
     return true;
   });
@@ -3636,7 +3764,8 @@ function openExpenseForm(){
   openFinanceModal(financeText('newExpense'),'<div class="fg"><label class="flbl">'+financeText('description')+' *</label><input class="finp" id="fx-desc" placeholder="..."></div><div class="f2"><div class="fg"><label class="flbl">'+financeText('category')+'</label><select class="fsel" id="fx-cat">'+categories.map(function(category){return '<option>'+category+'</option>';}).join('')+'</select></div><div class="fg"><label class="flbl">'+financeText('amount')+' *</label><input class="finp" id="fx-amount" type="number" min="0" placeholder="0"></div></div>',function(){
     var desc=document.getElementById('fx-desc').value.trim(),amount=Number(document.getElementById('fx-amount').value);
     if(!desc||!amount){notif(financeText('requiredExpense'),'err');return false;}
-    S.depenses.unshift({id:uid(),date:new Date().toISOString(),description:desc,category:document.getElementById('fx-cat').value,amount:amount});save();renderFinance();if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());notif(financeText('savedExpense'),'ok');return true;
+    var expense={id:uid(),date:new Date().toISOString(),description:desc,category:document.getElementById('fx-cat').value,amount:amount};
+    S.depenses.unshift(expense);save();renderFinance();if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());sendOwnerPush('expense','expense:'+expense.id,{amount:amount});notif(financeText('savedExpense'),'ok');return true;
   });
 }
 
@@ -3645,7 +3774,8 @@ function openPayrollForm(){
   openFinanceModal(financeText('paySalaryTitle'),'<div class="fg"><label class="flbl">'+financeText('employee')+' *</label><input class="finp" id="py-emp" autocomplete="off"></div><div class="fg"><label class="flbl">'+financeText('salaryAmount')+' *</label><input class="finp" id="py-amount" type="number" min="0" placeholder="0"></div>',function(){
     var employeeName=document.getElementById('py-emp').value.trim(),amount=Number(document.getElementById('py-amount').value);
     if(!employeeName||!amount){notif(financeText('requiredEmployee'),'err');return false;}
-    S.payroll.unshift({id:uid(),date:new Date().toISOString(),employeeName:employeeName,amount:amount});save();renderFinance();if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());notif(financeText('savedSalary'),'ok');return true;
+    var payrollEntry={id:uid(),date:new Date().toISOString(),employeeName:employeeName,amount:amount};
+    S.payroll.unshift(payrollEntry);save();renderFinance();if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());sendOwnerPush('payroll','payroll:'+payrollEntry.id,{amount:amount});notif(financeText('savedSalary'),'ok');return true;
   });
 }
 
@@ -4330,6 +4460,18 @@ function checkStockAfterSale(){
   // Notif navigatè pou atik ki fenk vin vid
   if(epuise.length || bas.length){
     checkLowStockNotif();
+  }
+  var recentSale=(S.sales||[])[0];
+  if(recentSale){
+    recentSale.items.forEach(function(item){
+      var product=S.products.find(function(p){return p.id===item.id;});
+      if(product&&product.stock!==999&&product.stock<=(product.lowStock||5)){
+        sendOwnerPush('low_stock','low-stock:'+recentSale.id+':'+product.id,{
+          productName:product.name,
+          stock:product.stock
+        });
+      }
+    });
   }
 }
 
