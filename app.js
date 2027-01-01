@@ -4339,7 +4339,7 @@ function renderTickets(){
 }
 
 function renderMonPlan(){
-  var el = document.getElementById('monplanBody'); if(!el) return;
+  var el = document.getElementById('monplan-body'); if(!el) return;
   var plan = S.settings.plan||'trial';
   var trialStart = new Date(S.settings.trialStart||Date.now());
   var trialDays = TRIAL_DAYS;
@@ -4347,25 +4347,24 @@ function renderMonPlan(){
   var remaining = Math.max(0, trialDays - elapsed);
   var isPrem = plan==='premium';
   var premDate = S.settings.premiumDate ? new Date(S.settings.premiumDate).toLocaleDateString('fr-FR') : '—';
-  var pm = S.settings.priceMensuel||10;
-  var pa = S.settings.priceAnnuel||100;
+  var selectedPlan = S.selPlanId||'mensuel';
   el.innerHTML = '<div style="max-width:480px;margin:0 auto;">'
     + '<div class="kpi '+(isPrem?'bl':'or')+'" style="margin-bottom:16px;padding:20px;">'
     + '<div style="font-size:28px;margin-bottom:6px;">'+(isPrem?'⭐ Premium':'⏳ Essai gratuit')+'</div>'
     + '<div style="font-size:15px;font-weight:700;">'+(isPrem?'Actif depuis '+premDate:remaining+' jour(s) restant(s) sur '+trialDays)+'</div>'
     + '</div>'
-    + (isPrem ? ''
-      : '<div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--r);padding:20px;margin-bottom:16px;">'
-        + '<h3 style="margin-bottom:12px;">Passer Premium</h3>'
-        + '<div style="display:flex;gap:10px;flex-wrap:wrap;">'
-        + '<div class="plan-card sel" onclick="selPlanLocal(this,\'mensuel\')">'
-        + '<div class="plan-title">Mensuel</div><div class="plan-price">'+pm+' HTG</div><div class="plan-per">/ mois</div></div>'
-        + '<div class="plan-card" onclick="selPlanLocal(this,\'annuel\')">'
-        + '<div class="plan-title">Annuel</div><div class="plan-price">'+pa+' HTG</div>'
-        + '<div class="plan-per">/ an · économisez '+(pm*12-pa)+' HTG</div></div>'
-        + '</div>'
-        + '<button class="btn-g" style="margin-top:14px;width:100%" onclick="landingDoPremium()">⭐ Activer Premium</button>'
-        + '</div>')
+    + '<div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--r);padding:20px;margin-bottom:16px;">'
+      + '<h3 style="margin-bottom:12px;">'+(isPrem?'Renouveler Premium':'Passer Premium')+'</h3>'
+      + '<div style="display:flex;gap:10px;flex-wrap:wrap;">'
+      + '<div class="plan-card '+(selectedPlan==='mensuel'?'sel':'')+'" onclick="selPlanLocal(this,\'mensuel\')">'
+      + '<div class="plan-title">Mensuel</div><div class="plan-price">20 USD</div><div class="plan-per">/ mois</div></div>'
+      + '<div class="plan-card '+(selectedPlan==='annuel'?'sel':'')+'" onclick="selPlanLocal(this,\'annuel\')">'
+      + '<div class="plan-title">Annuel</div><div class="plan-price">100 USD</div>'
+      + '<div class="plan-per">/ an</div></div>'
+      + '</div>'
+      + '<button class="btn-g" style="margin-top:14px;width:100%" onclick="do4Poch()">💳 '+(isPrem?'Renouveler':'Peye')+' ak 4Poch</button>'
+      + '<div style="font-size:12px;color:var(--text3);margin-top:9px;">Peman an verifye sou 4Poch anvan Premium aktive.</div>'
+      + '</div>'
     + '</div>';
 }
 
@@ -4412,6 +4411,7 @@ function selPlanLocal(el, plan){
   document.querySelectorAll('.plan-card').forEach(function(c){ c.classList.remove('sel'); });
   el.classList.add('sel');
   S.selectedPlan = plan;
+  S.selPlanId = plan;
 }
 
 

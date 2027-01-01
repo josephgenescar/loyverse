@@ -56,14 +56,14 @@ cd "C:\Users\PC\Downloads\abc konektem"
 netlify dev
 ```
 
-4. Louvri `http://localhost:8888/app.html`, konekte kòm pwopriyetè biznis la epi teste acha, peman konfime, peman ki rete an atant, ak peman ki echwe nan mòd Test. Retou a verifye estati a sou server la; retounen sou paj la pa aktive Premium poukont li.
+4. Louvri `http://localhost:8888/app.html`, konekte kòm pwopriyetè biznis la, epi ale nan meni **Finances → Mon abonnement** pou chwazi plan an epi peye ak 4Poch. Teste acha, peman konfime, peman ki rete an atant, ak peman ki echwe nan mòd Test. Retou a verifye estati a sou server la; retounen sou paj la pa aktive Premium poukont li.
 5. Se kle yo ki detèmine si 4Poch ap trete peman an kòm Test oswa Live. Pa chanje pou Live jiskaske tout tès pase epi 4Poch apwouve kont komèsan an. Dokiman piblik 4Poch yo pa garanti dashboard la ap aksepte yon Netlify subdomain; si li refize `konektem.netlify.app`, mande sipò 4Poch oswa itilize yon domèn pèsonalize.
 
 ## Web Push pou administratè platfòm ak pwopriyetè biznis
 
 Push web la voye prezans anplwaye, lavant, ranbousman, alèt stock ba, depans ak salè bay pwopriyetè biznis la. Li voye nouvo enskripsyon, abònman Premium konfime, fen esè gratis la, rapèl 3 jou anvan abònman an fini, ak fen abònman an bay administratè platfòm la. Alèt platfòm yo mache menm lè Admin Panel la fèmen.
 
-Apre manm ekip la konekte, aplikasyon an pwopoze aktivasyon push la yon fason ki adapte ak wòl li. Pwopriyetè yo resevwa aktivite ekip la; lòt wòl yo resevwa sèlman mesaj administratè platfòm lan vize pou yo. Nan Admin Panel → Notifications Push, administratè a ka voye yon mesaj bay tout aparèy ki enskri, pwopriyetè yo, yon wòl, jiska 20 adrès imel, oswa administratè platfòm yo.
+Apre manm ekip la konekte, aplikasyon an pwopoze aktivasyon push la yon fason ki adapte ak wòl li. Pwopriyetè yo resevwa aktivite ekip la; lòt wòl yo resevwa sèlman mesaj administratè platfòm lan vize pou yo. Nan Admin Panel → **Système → Notifications Push**, administratè a ka voye yon mesaj bay tout aparèy ki enskri, pwopriyetè yo, yon wòl, jiska 20 adrès imel, oswa administratè platfòm yo. Pou teste sou aparèy admin nan, peze **Alertes** anlè paj la pou aktive push la, epi voye kanpay la bay **Administrateurs de la plateforme**.
 
 Anvan itilize:
 

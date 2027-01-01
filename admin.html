@@ -113,7 +113,7 @@ function adminIcon(name, className){
         <div class="sb-item" onclick="nav('codes',this)"><span class="si"><svg aria-hidden="true"><use href="#kt-icon-key"/></svg></span>Codes d’activation</div>
         <div class="sb-section">Système</div>
         <div class="sb-item" onclick="nav('plans',this)"><span class="si"><svg aria-hidden="true"><use href="#kt-icon-wallet"/></svg></span>Plans et tarifs</div>
-        <div class="sb-item" onclick="nav('push',this)"><span class="si"><svg aria-hidden="true"><use href="#kt-icon-bell"/></svg></span>Envoyer Push manuel</div>
+        <div class="sb-item" onclick="nav('push',this)"><span class="si"><svg aria-hidden="true"><use href="#kt-icon-bell"/></svg></span>Notifications Push</div>
         <div class="sb-item" onclick="nav('campaign',this)"><span class="si"><svg aria-hidden="true"><use href="#kt-icon-file"/></svg></span>Campagne Email</div>
         <div class="sb-item" onclick="nav('logs',this)"><span class="si"><svg aria-hidden="true"><use href="#kt-icon-chart"/></svg></span>Journal d’activité</div>
         <div class="sb-item" onclick="nav('settings',this)"><span class="si"><svg aria-hidden="true"><use href="#kt-icon-settings"/></svg></span>Paramètres</div>
@@ -508,6 +508,9 @@ function adminIcon(name, className){
       </div>
     </div>
     <div style="padding:16px;">
+      <div style="padding:12px 14px;margin-bottom:16px;border:1px solid var(--accent);border-radius:8px;background:var(--accent-s);font-size:12px;line-height:1.6;">
+        <strong>Pour tester :</strong> activez d’abord <strong>Alertes</strong> en haut de page, puis choisissez <strong>Administrateurs de la plateforme</strong> comme destinataires pour recevoir le test sur cet appareil. Pour les clients, ils doivent avoir accepté les notifications dans l’application.
+      </div>
       <div class="form-group">
         <label class="form-lbl" for="push-audience">Destinataires</label>
         <select class="form-sel" id="push-audience" onchange="updatePushAudienceFields()">
@@ -699,7 +702,7 @@ function doLogin(){
     initAdmin();
   }).catch(function(error){
     err.style.display = 'block';
-    err.textContent = error.message === 'Failed to fetch' ? 'Connexion au serveur impossible.' : 'Identifiants incorrects.';
+    err.textContent = error.message === 'Failed to fetch' ? 'Connexion au serveur impossible.' : (error.message || 'Identifiants incorrects.');
   }).finally(function(){ if(button) button.disabled = false; });
 }
 
