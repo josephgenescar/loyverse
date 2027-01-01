@@ -239,6 +239,76 @@ async function notifyPlatformAdmins(eventId, eventType, details){
   return {sent: sent};
 }
 
+async function getAllRows(path){
+  var rows = [];
+  for(var offset=0;;offset+=1000){
+    var page = await restRequest(path+'&limit=1000&offset='+offset, 'GET');
+    if(!Array.isArray(page)) return rows;
+    rows = rows.concat(page);
+    if(page.length < 1000) return rows;
+  }
+}
+
+async function getSubscriptionsByRole(role){
+  var members = await getAllRows('team_members?role=eq.'+encodeURIComponent(role)
+    +'&active=eq.true&select=user_id');
+  var userIds = Array.from(new Set(members.map(function(member){return member.user_id;}).filter(Boolean)));
+  var subscriptions = [];
+  for(var i=0;i<userIds.length;i+=100){
+    var userChunk = userIds.slice(i,i+100);
+    var rows = await getAllRows('push_subscriptions?owner_user_id=in.('
+      +userChunk.map(encodeURIComponent).join(',')
+      +')&select=id,endpoint,p256dh,auth');
+    subscriptions = subscriptions.concat(rows);
+  }
+  return subscriptions;
+}
+
+async function getSubscriptionsByEmail(email){
+  return getAllRows('push_subscriptions?subscriber_email=eq.'+encodeURIComponent(email)
+    +'&select=id,endpoint,p256dh,auth');
+}
+
+function uniqueSubscriptions(rows){
+  var byEndpoint = new Map();
+  (Array.isArray(rows)?rows:[]).forEach(function(row){
+    if(row.endpoint&&!byEndpoint.has(row.endpoint))byEndpoint.set(row.endpoint,row);
+  });
+  return Array.from(byEndpoint.values());
+}
+
+async function getBroadcastAudience(audience){
+  if(audience.type === 'admins'){
+    var admins = await getAllRows('platform_push_subscriptions?select=id,endpoint,p256dh,auth');
+    return admins.map(function(row){return Object.assign({},row,{subscription_table:'platform_push_subscriptions'});});
+  }
+  if(audience.type === 'owners') return uniqueSubscriptions(await getSubscriptionsByRole('owner'));
+  if(audience.type === 'role'){
+    var supportedRoles = ['owner','manager','cashier','seller'];
+    if(!supportedRoles.includes(audience.role)) throw new Error('Wòl destinatè a pa valab.');
+    return uniqueSubscriptions(await getSubscriptionsByRole(audience.role));
+  }
+  if(audience.type === 'emails'){
+    var emails = Array.from(new Set(String(audience.emails||'').split(',')
+      .map(function(email){return email.trim().toLowerCase();}).filter(Boolean)));
+    if(!emails.length||emails.length>20||emails.some(function(email){return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);}))
+      throw new Error('Antre ant 1 ak 20 imel ki valab, separe ak vigil.');
+    var emailSubscriptions = [];
+    for(var i=0;i<emails.length;i++){
+      emailSubscriptions = emailSubscriptions.concat(await getSubscriptionsByEmail(emails[i]));
+    }
+    return uniqueSubscriptions(emailSubscriptions);
+  }
+  if(audience.type === 'all'){
+    var allBusiness = await getAllRows('push_subscriptions?select=id,endpoint,p256dh,auth');
+    var allAdmins = await getAllRows('platform_push_subscriptions?select=id,endpoint,p256dh,auth');
+    return uniqueSubscriptions(allBusiness.concat(allAdmins.map(function(row){
+      return Object.assign({},row,{subscription_table:'platform_push_subscriptions'});
+    })));
+  }
+  throw new Error('Chwazi yon gwoup destinatè ki valab.');
+}
+
 exports.notifyPlatformAdmins = notifyPlatformAdmins;
 
 exports.handler = async function(event){
@@ -284,12 +354,48 @@ exports.handler = async function(event){
       return response(200, {success: true});
     }
 
+    if(action === 'platform-status' && event.httpMethod === 'POST'){
+      var statusAdmin = getAdminUsername(event);
+      if(!statusAdmin) return response(401, {error: 'Sesyon administratè a pa valab. Rekonekte.'});
+      var adminEndpoints = await restRequest('platform_push_subscriptions?admin_username=eq.'
+        +encodeURIComponent(statusAdmin)+'&endpoint=eq.'+encodeURIComponent(body.endpoint||'')
+        +'&select=id&limit=1','GET');
+      return response(200,{subscribed:Array.isArray(adminEndpoints)&&adminEndpoints.length>0});
+    }
+
     if(action === 'platform-event' && event.httpMethod === 'POST'){
       if(!getAdminUsername(event)) return response(401, {error: 'Sesyon administratè a pa valab. Rekonekte.'});
       if(body.type !== 'platform_subscription_started' || !body.eventId)
         return response(400, {error: 'Evènman platfòm sa a pa valab.'});
       await notifyPlatformAdmins(cleanText(body.eventId, 160), body.type, body.details || {});
       return response(200, {success: true});
+    }
+
+    if(action === 'platform-broadcast' && event.httpMethod === 'POST'){
+      if(!getAdminUsername(event)) return response(401, {error: 'Sesyon administratè a pa valab. Rekonekte.'});
+      var title = cleanText(body.title, 80);
+      var message = cleanText(body.message, 500);
+      var broadcastId = cleanText(body.eventId, 120);
+      if(!title||!message||!broadcastId) return response(400, {error: 'Tit, mesaj ak id alèt la obligatwa.'});
+      if(await alreadySent('platform-broadcast:'+broadcastId))
+        return response(200, {success:true,duplicate:true,sent:0});
+      var targets;
+      try{
+        targets = await getBroadcastAudience(body.audience||{});
+      }catch(targetError){
+        if(/pa valab|Antre ant 1 ak 20/.test(targetError.message))
+          return response(400,{error:targetError.message});
+        throw targetError;
+      }
+      var payload = JSON.stringify({
+        title:title,
+        body:message,
+        url:body.audience&&body.audience.type==='admins'?'/admin.html':'/app.html',
+        tag:'konektem-broadcast-'+broadcastId
+      });
+      var delivered = await deliverToSubscriptions(targets,payload);
+      if(delivered) await markSent('platform-broadcast:'+broadcastId,PLATFORM_BUSINESS_ID,'platform_broadcast');
+      return response(200,{success:true,targeted:targets.length,sent:delivered});
     }
 
     if(action === 'platform-signup' && event.httpMethod === 'POST'){
@@ -304,6 +410,17 @@ exports.handler = async function(event){
     }
 
     var user = await authenticate(event);
+    if(action === 'subscription-status' && event.httpMethod === 'POST'){
+      var statusBusiness = cleanText(body.businessId,120);
+      var statusEndpoint = body.endpoint||'';
+      var statusMember = await getMembership(statusBusiness,user.id);
+      if(!statusMember) return response(403,{error:'Ou pa yon manm aktif nan biznis sa a.'});
+      var businessEndpoints = await restRequest('push_subscriptions?business_id=eq.'
+        +encodeURIComponent(statusBusiness)+'&owner_user_id=eq.'+encodeURIComponent(user.id)
+        +'&endpoint=eq.'+encodeURIComponent(statusEndpoint)+'&select=id&limit=1','GET');
+      return response(200,{subscribed:Array.isArray(businessEndpoints)&&businessEndpoints.length>0});
+    }
+
     if(action === 'subscribe' && event.httpMethod === 'POST'){
       var businessId = cleanText(body.businessId, 120);
       var endpoint = body.subscription && body.subscription.endpoint;
@@ -314,11 +431,12 @@ exports.handler = async function(event){
         if(!admins.includes(user.id)) return response(403, {error: 'Ou pa otorize pou aktive alèt platfòm.'});
       }else{
         var member = await getMembership(businessId, user.id);
-        if(!member || member.role !== 'owner') return response(403, {error: 'Se pwopriyetè a sèlman ki ka aktive push pou biznis sa a.'});
+        if(!member) return response(403, {error: 'Ou pa yon manm aktif nan biznis sa a.'});
       }
       await restRequest('push_subscriptions?on_conflict=business_id,endpoint', 'POST', {
         business_id: businessId,
         owner_user_id: user.id,
+        subscriber_email: String(user.email||'').toLowerCase(),
         endpoint: endpoint,
         p256dh: keys.p256dh,
         auth: keys.auth,

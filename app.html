@@ -204,6 +204,7 @@
         </div>
         <div class="sb-group">
           <div class="sb-group-label" data-shell-group="settings">Réglages</div>
+          <button type="button" class="sb-item" id="role-push-btn" onclick="requestNotifPermission()"><span class="ico"><svg><use href="#kt-icon-bell"/></svg></span><span>Aktive notifikasyon</span></button>
           <button type="button" class="sb-item" onclick="nav('backup',this)"><span class="ico"><svg><use href="#kt-icon-download"/></svg></span><span data-shell-label="backup">Sauvegarder / Restaurer</span></button>
           <button type="button" class="sb-item" onclick="nav('settings',this)"><span class="ico"><svg><use href="#kt-icon-settings"/></svg></span><span data-i18n="settings">Paramètres</span></button>
           <button type="button" class="sb-item" onclick="nav('fonctionnalites',this)"><span class="ico"><svg><use href="#kt-icon-dashboard"/></svg></span><span data-shell-label="features">Fonctionnalités</span></button>
@@ -420,8 +421,8 @@
             <div id="catList" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:9px"></div>
           </div>
           <div class="set-sec"><h3>🔔 Notifications</h3>
-            <div class="srow"><span class="slbl">Alertes push de l’équipe (propriétaire seulement)</span><button class="btn-o" id="push-notification-btn" onclick="requestNotifPermission()" style="padding:6px 12px;font-size:12px;">Activer</button></div>
-            <div id="push-notification-status" style="font-size:12px;color:var(--text3);padding:4px 0;">Alertes de présence, ventes, remboursements et stock.</div>
+            <div class="srow"><span class="slbl">Alertes push selon votre rôle</span><button class="btn-o" id="push-notification-btn" onclick="requestNotifPermission()" style="padding:6px 12px;font-size:12px;">Activer</button></div>
+            <div id="push-notification-status" style="font-size:12px;color:var(--text3);padding:4px 0;">Les propriétaires reçoivent les activités de leur équipe. Les autres rôles peuvent recevoir les alertes ciblées par l’administration.</div>
             <div id="rate-display" style="display:none;font-size:13px;color:var(--accent-d);font-weight:700;padding:6px 0;"></div>
           </div>
           <div class="set-sec"><h3>⚠️ Données</h3>
@@ -665,8 +666,8 @@
       <div class="pm-feat"><span class="pm-ck">✓</span> Photos produits illimitées</div>
       <div class="pm-feat"><span class="pm-ck">✓</span> Support prioritaire WhatsApp</div>
     </div>
-    <div class="pm-note">💳 Peman sekirize atravè <strong style="color:#a78bfa">4Poch Gateway</strong></div>
-    <button class="pm-btn" id="4poch-btn" onclick="do4Poch()" style="background:#6d28d9;">4POCH · Peye ak 4Poch / MonCash / USDT</button>
+    <div class="pm-note">💳 Peman sekirize atravè <strong style="color:#22c55e">4Poch Gateway</strong></div>
+    <button class="pm-btn" id="4poch-btn" onclick="do4Poch()" style="background:#159447;">Peye ak 4Poch</button>
   </div>
 </div>
 

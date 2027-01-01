@@ -111,6 +111,7 @@ function adminIcon(name, className){
         <div class="sb-item" onclick="nav('users',this)"><span class="si"><svg aria-hidden="true"><use href="#kt-icon-users"/></svg></span>Utilisateurs<span class="sb-badge" id="badge-users">—</span></div>
         <div class="sb-item" onclick="nav('payments',this)"><span class="si"><svg aria-hidden="true"><use href="#kt-icon-card"/></svg></span>Paiements<span class="sb-badge" id="badge-payments" style="background:var(--amber)">—</span></div>
         <div class="sb-item" onclick="nav('codes',this)"><span class="si"><svg aria-hidden="true"><use href="#kt-icon-key"/></svg></span>Codes d’activation</div>
+        <div class="sb-item" onclick="nav('push',this)"><span class="si"><svg aria-hidden="true"><use href="#kt-icon-bell"/></svg></span>Notifications Push</div>
 
         <div class="sb-section">Système</div>
         <div class="sb-item" onclick="nav('plans',this)"><span class="si"><svg aria-hidden="true"><use href="#kt-icon-wallet"/></svg></span>Plans et tarifs</div>
@@ -495,6 +496,56 @@ function adminIcon(name, className){
 
 <div class="notif" id="notif"></div>
 
+<!-- ══ PAGE: PUSH CAMPAIGN ══ -->
+<div class="view admin-extra-view" id="view-push">
+  <div class="page-header">
+    <div class="page-title"><svg aria-hidden="true"><use href="#kt-icon-bell"/></svg>Notifications Push</div>
+  </div>
+  <div class="card">
+    <div class="card-hdr">
+      <div>
+        <div class="card-title">Envoyer une alerte ciblée</div>
+        <div style="font-size:11px;color:var(--text3);margin-top:4px;">Seuls les appareils qui ont accepté les notifications la recevront.</div>
+      </div>
+    </div>
+    <div style="padding:16px;">
+      <div class="form-group">
+        <label class="form-lbl" for="push-audience">Destinataires</label>
+        <select class="form-sel" id="push-audience" onchange="updatePushAudienceFields()">
+          <option value="all">Tous les appareils abonnés</option>
+          <option value="owners">Tous les propriétaires</option>
+          <option value="role">Choisir un rôle</option>
+          <option value="emails">E-mail(s) spécifique(s)</option>
+          <option value="admins">Administrateurs de la plateforme</option>
+        </select>
+      </div>
+      <div class="form-group" id="push-role-field" style="display:none;">
+        <label class="form-lbl" for="push-role">Rôle</label>
+        <select class="form-sel" id="push-role">
+          <option value="owner">Propriétaire</option>
+          <option value="manager">Manager</option>
+          <option value="cashier">Caissier</option>
+          <option value="seller">Vendeur</option>
+        </select>
+      </div>
+      <div class="form-group" id="push-emails-field" style="display:none;">
+        <label class="form-lbl" for="push-emails">E-mails (20 maximum, séparés par des virgules)</label>
+        <input class="form-inp" id="push-emails" type="text" maxlength="1600" placeholder="personne@example.com, autre@example.com">
+      </div>
+      <div class="form-group">
+        <label class="form-lbl" for="push-title">Titre</label>
+        <input class="form-inp" id="push-title" maxlength="80" placeholder="Information importante">
+      </div>
+      <div class="form-group">
+        <label class="form-lbl" for="push-message">Message</label>
+        <textarea class="form-inp" id="push-message" rows="4" maxlength="500" placeholder="Écrivez le message à envoyer."></textarea>
+      </div>
+      <button class="btn btn-primary" id="push-send-btn" onclick="sendPushCampaign()"><svg aria-hidden="true"><use href="#kt-icon-bell"/></svg>Envoyer le Push</button>
+      <div id="push-campaign-result" style="margin-top:12px;font-size:12px;color:var(--text3);"></div>
+    </div>
+  </div>
+</div>
+
       <!-- ══ PAGE: MONITORING LIVE ══ -->
       <div class="view admin-extra-view" id="view-monitoring">
         <div class="page-header">
@@ -609,7 +660,7 @@ var currentUser = null;
 function moveExtraViewsIntoContent(){
   var content = document.querySelector('.content');
   if(!content) return;
-  ['view-monitoring', 'view-support'].forEach(function(id){
+  ['view-push', 'view-monitoring', 'view-support'].forEach(function(id){
     var view = document.getElementById(id);
     if(view && view.parentNode !== content) content.appendChild(view);
   });
@@ -826,8 +877,8 @@ function refreshAdminPushStatus(){
     return registration.pushManager.getSubscription();
   }).then(function(subscription){
     if(!subscription){setAdminPushButton(false);return;}
-    return adminPushRequest('platform-subscribe',{subscription:subscription.toJSON()})
-      .then(function(){setAdminPushButton(true);})
+    return adminPushRequest('platform-status',{endpoint:subscription.endpoint})
+      .then(function(status){setAdminPushButton(status.subscribed);})
       .catch(function(error){
         setAdminPushButton(false);
         console.warn('[Admin Push] Could not sync subscription:',error.message);
@@ -844,32 +895,89 @@ async function enableAdminNotifications(){
     return;
   }
   try{
+    var permission=Notification.permission;
+    if(permission!=='granted')permission=await Notification.requestPermission();
+    if(permission!=='granted')throw new Error('Autorisez les notifications dans votre navigateur.');
     var registration=await navigator.serviceWorker.register('/sw.js');
     await navigator.serviceWorker.ready;
     var existing=await registration.pushManager.getSubscription();
     if(existing){
-      await adminPushRequest('platform-unsubscribe',{endpoint:existing.endpoint});
-      await existing.unsubscribe();
-      setAdminPushButton(false);
-      showToast('Alertes push de la plateforme désactivées.','success');
-      return;
+      var currentStatus=await adminPushRequest('platform-status',{endpoint:existing.endpoint});
+      if(currentStatus.subscribed){
+        await adminPushRequest('platform-unsubscribe',{endpoint:existing.endpoint});
+        setAdminPushButton(false);
+        showToast('Alertes push de la plateforme désactivées.','success');
+        return;
+      }
     }
-    var permission=Notification.permission;
-    if(permission!=='granted')permission=await Notification.requestPermission();
-    if(permission!=='granted')throw new Error('Autorisez les notifications dans votre navigateur.');
-    var configResponse=await fetch('/.netlify/functions/push-notifications?action=config');
-    var config=await configResponse.json();
-    if(!configResponse.ok)throw new Error(config.error||'Configuration push indisponible.');
-    var subscription=await registration.pushManager.subscribe({
-      userVisibleOnly:true,
-      applicationServerKey:adminPushApplicationKey(config.publicKey)
-    });
+    var subscription=existing;
+    if(!subscription){
+      var configResponse=await fetch('/.netlify/functions/push-notifications?action=config');
+      var config=await configResponse.json();
+      if(!configResponse.ok)throw new Error(config.error||'Configuration push indisponible.');
+      subscription=await registration.pushManager.subscribe({
+        userVisibleOnly:true,
+        applicationServerKey:adminPushApplicationKey(config.publicKey)
+      });
+    }
     await adminPushRequest('platform-subscribe',{subscription:subscription.toJSON()});
     setAdminPushButton(true);
     showToast('Alertes push plateforme activées.','success');
   }catch(error){
     showToast(error.message||'Impossible d’activer les alertes push.','error');
   }
+}
+
+function updatePushAudienceFields(){
+  var audience=document.getElementById('push-audience').value;
+  document.getElementById('push-role-field').style.display=audience==='role'?'block':'none';
+  document.getElementById('push-emails-field').style.display=audience==='emails'?'block':'none';
+}
+
+function sendPushCampaign(){
+  var title=document.getElementById('push-title').value.trim();
+  var message=document.getElementById('push-message').value.trim();
+  var audienceType=document.getElementById('push-audience').value;
+  var result=document.getElementById('push-campaign-result');
+  var button=document.getElementById('push-send-btn');
+  if(!title||!message){
+    showToast('Saisissez un titre et un message.','error');
+    return;
+  }
+  var audience={type:audienceType};
+  if(audienceType==='role')audience.role=document.getElementById('push-role').value;
+  if(audienceType==='emails')audience.emails=document.getElementById('push-emails').value;
+  if(!confirm('Envoyer cette notification Push aux destinataires sélectionnés ?'))return;
+  var eventId=window.crypto&&crypto.randomUUID?crypto.randomUUID()
+    :'manual-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
+  if(button)button.disabled=true;
+  if(result)result.textContent='Envoi en cours…';
+  fetch('/.netlify/functions/push-notifications?action=platform-broadcast',{
+    method:'POST',
+    headers:{
+      'Content-Type':'application/json',
+      'Authorization':'Bearer '+(sessionStorage.getItem('konektem_admin_token')||'')
+    },
+    body:JSON.stringify({title:title,message:message,audience:audience,eventId:eventId})
+  }).then(function(response){
+    return response.json().then(function(data){
+      if(!response.ok)throw new Error(data.error||'Échec de l’envoi Push.');
+      return data;
+    });
+  }).then(function(data){
+    var status=data.sent
+      ?data.sent+' notification(s) acceptée(s) par les services Push.'
+      :'Aucun appareil abonné trouvé pour cette sélection.';
+    if(result)result.textContent=status;
+    showToast(status,data.sent?'success':'error');
+    if(data.sent){
+      document.getElementById('push-title').value='';
+      document.getElementById('push-message').value='';
+    }
+  }).catch(function(error){
+    if(result)result.textContent=error.message;
+    showToast(error.message,'error');
+  }).finally(function(){if(button)button.disabled=false;});
 }
 
 function sendAdminPlatformEvent(eventId, details){
@@ -980,6 +1088,7 @@ var PAGE_META = {
   business:  ['Boutiques', 'Vue globale des boutiques et de leur activité'],
   users:     ['Utilisateurs', 'Gestion des comptes et abonnements'],
   payments:  ['Paiements', 'Suivi des transactions et revenus'],
+  push:      ['Notifications Push', 'Envoyez des alertes aux abonnés selon leur rôle'],
   codes:     ['Codes d’activation', 'Générateur et gestion des codes Premium'],
   plans:     ['Plans & Tarifs', 'Modifier les prix et options des abonnements'],
   campaign:  ['Campagne Email', 'Rappeler les clients et expliquer le paiement'],

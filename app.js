@@ -409,12 +409,13 @@ function showExpiredWall(){
   var btn = document.createElement('button');
   btn.id = 'expired-pay-btn';
   btn.style.cssText = 'width:100%;padding:15px;border:none;border-radius:10px;background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;font-family:sans-serif;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:10px;';
-  btn.textContent = '⭐ Passer Premium — Peye via 4Poch';
+  btn.textContent = '⭐ Pase Premium — Peye ak 4Poch';
   btn.onclick = function(e){
     e.stopPropagation();
     wall.style.display = 'none';
+    document.body.style.overflow = '';
     S.selPlanId = 'mensuel';
-    do4Poch();
+    showPremium();
   };
 
   // Note peman
@@ -487,7 +488,7 @@ function selPlan(el,id,txt){
   document.querySelectorAll('.pm-plan').forEach(function(p){p.classList.remove('sel');});
   el.classList.add('sel'); S.selPlanId=id; S.selPlanTxt=txt;
   var fourPochBtn=document.getElementById('4poch-btn');
-  if(fourPochBtn && !fourPochBtn.disabled) fourPochBtn.textContent='4POCH · Peye '+txt+' ak 4Poch';
+  if(fourPochBtn && !fourPochBtn.disabled) fourPochBtn.textContent='Peye '+txt+' ak 4Poch';
 }
 
 // ════════════════════════════════════════
@@ -660,30 +661,45 @@ function bootstrapMembership(){
   });
 }
 
-function do4Poch(){
-  if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}
-  var plan = S.selPlanId || 'mensuel';
-  var email = getCurrentUserEmail();
-  var btn = document.getElementById('4poch-btn');
-  if(!email){ notif('Konekte ak yon email anvan ou peye ak 4Poch.', 'err'); return; }
-  if(btn){ btn.disabled = true; btn.textContent = '⏳ Koneksyon 4Poch...'; }
-  fetch('/.netlify/functions/4poch-payment', {
-    method: 'POST',
-    headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({email: email, plan: plan, site: 'Konektem'})
-  }).then(function(r){
-    return r.text().then(function(text){
-      var data = null;
-      try{ data = text ? JSON.parse(text) : null; }catch(e){}
-      if(!r.ok) throw new Error(data && data.error || '4Poch pa disponib.');
+function do4Poch(triggerButton){
+  if(!can('settings')||!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner'){
+    notif('Se pwopriyetè biznis la sèlman ki ka achte oswa renouvle Premium.','err');
+    return;
+  }
+  var plan=S.selPlanId||'mensuel';
+  var btn=triggerButton||document.getElementById('4poch-btn');
+  if(btn){btn.disabled=true;btn.textContent='⏳ Koneksyon ak 4Poch...';}
+  ensureAuthSession().then(function(){
+    return fetch('/.netlify/functions/4poch-payment',{
+      method:'POST',
+      headers:{
+        'Content-Type':'application/json',
+        'Authorization':'Bearer '+AUTH_ACCESS_TOKEN
+      },
+      body:JSON.stringify({
+        plan:plan,
+        businessId:CURRENT_BIZ_ID
+      })
+    });
+  }).then(function(response){
+    return response.text().then(function(text){
+      var data={};
+      try{data=text?JSON.parse(text):{};}catch(error){}
+      if(!response.ok) throw new Error(data.error||'4Poch pa disponib kounye a.');
       return data;
     });
   }).then(function(data){
-    if(data.success && data.redirectUrl){ window.location.href = data.redirectUrl; return; }
-    throw new Error(data.error || '4Poch pa disponib.');
-  }).catch(function(err){
-    if(btn){ btn.disabled = false; btn.textContent = '4POCH Peye ak 4Poch'; }
-    notif(err.message || '4Poch pa disponib.', 'err');
+    if(data.success&&data.redirectUrl){
+      window.location.href=data.redirectUrl;
+      return;
+    }
+    throw new Error(data.error||'4Poch pa retounen lyen peman an.');
+  }).catch(function(error){
+    if(btn){
+      btn.disabled=false;
+      btn.textContent='Peye '+(plan==='annuel'?'100 USD/an':'20 USD/mwa')+' ak 4Poch';
+    }
+    notif(error.message||'4Poch pa disponib kounye a.','err');
   });
 }
 
@@ -1545,18 +1561,18 @@ function showRenewalWall(plan){
 
   var btn = document.createElement('button');
   btn.style.cssText = 'width:100%;padding:14px;border:none;border-radius:10px;background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;font-weight:800;font-size:15px;cursor:pointer;';
-  btn.textContent = '🔄 Renouvle Premium — Peye via 4Poch';
+  btn.textContent = '🔄 Renouvle Premium ak 4Poch';
   btn.onclick = function(e){
     e.stopPropagation();
     wall.style.display = 'none';
     document.body.style.overflow = '';
     S.selPlanId = plan;
-    do4Poch();
+    do4Poch(btn);
   };
 
   var note = document.createElement('div');
   note.style.cssText = 'font-size:11px;color:rgba(255,255,255,.25);margin-top:10px;';
-  note.textContent = '🔒 Peman san WhatsApp sou 4Poch Gateway';
+  note.textContent = '🔒 Peman sekirize atravè 4Poch Gateway';
 
   inner.appendChild(h);
   inner.appendChild(btn);
@@ -1625,6 +1641,29 @@ function showBannedWall(){
   document.body.appendChild(wall);
 }
 
+function handlePendingPremiumCheckout(){
+  var plan='';
+  try{
+    plan=localStorage.getItem('konektem_pending_checkout')||'';
+    if(plan) localStorage.removeItem('konektem_pending_checkout');
+  }catch(error){return;}
+  if(!['mensuel','annuel'].includes(plan)) return;
+  if(!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner'){
+    notif('Se pwopriyetè biznis la sèlman ki ka achte Premium.','err');
+    return;
+  }
+  S.selPlanId=plan;
+  var plans=document.querySelectorAll('.pm-plan');
+  if(plans.length>1){
+    plans[0].classList.toggle('sel',plan==='mensuel');
+    plans[1].classList.toggle('sel',plan==='annuel');
+  }
+  var button=document.getElementById('4poch-btn');
+  if(button) button.textContent='Peye '+(plan==='annuel'?'100 USD/an':'20 USD/mwa')+' ak 4Poch';
+  showPremium();
+  notif('Boutik ou pare. Konfime plan ou pou kontinye ak peman 4Poch.','inf');
+}
+
 function startApp(){
   if(!requireAuthSession()) return;
   document.getElementById('screen-ob').classList.add('hidden');
@@ -1687,6 +1726,7 @@ function startApp(){
   var s=S.settings.sector;
   if(s==='restaurant') document.getElementById('f-resto').style.display='block';
   if(s==='pharmacie'){ document.getElementById('f-pharma').style.display='block'; document.getElementById('pharma-tab').style.display='block'; }
+  handlePendingPremiumCheckout();
 }
 function updateTopbar(){
   var s=S.settings;
@@ -3444,18 +3484,79 @@ function pushApplicationKey(value){
 function updatePushNotificationUI(enabled, message){
   var button=document.getElementById('push-notification-btn');
   var status=document.getElementById('push-notification-status');
+  var roleButton=document.getElementById('role-push-btn');
   if(button)button.textContent=enabled?'Dezaktive':'Aktive';
   if(status)status.textContent=message;
+  if(roleButton){
+    var label=roleButton.querySelector('span:last-child');
+    if(label)label.textContent=enabled?'Dezaktive notifikasyon':'Aktive notifikasyon';
+  }
 }
 
 function refreshPushNotificationStatus(){
-  if(!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner') return;
-  if(!('serviceWorker' in navigator)||!('PushManager' in window)) return;
-  navigator.serviceWorker.ready.then(function(registration){
+  if(!CURRENT_MEMBERSHIP||!('serviceWorker' in navigator)||!('PushManager' in window)) return;
+  navigator.serviceWorker.register('/sw.js').then(function(){
+    return navigator.serviceWorker.ready;
+  }).then(function(registration){
     return registration.pushManager.getSubscription();
   }).then(function(subscription){
-    if(subscription) updatePushNotificationUI(true,'Alèt push aktive sou aparèy sa a pou aktivite ekip la.');
+    if(!subscription){
+      updatePushNotificationUI(false,'Aktive push pou resevwa alèt selon wòl ou.');
+      maybePromptPushActivation();
+      return null;
+    }
+    return pushApiRequest('subscription-status','POST',{
+      businessId:CURRENT_BIZ_ID,endpoint:subscription.endpoint
+    });
+  }).then(function(status){
+    if(!status)return;
+    if(status.subscribed){
+      updatePushNotificationUI(true,CURRENT_MEMBERSHIP.role==='owner'
+        ?'Alèt push aktive pou aktivite ekip la sou aparèy sa a.'
+        :'Alèt push aktive pou mesaj administratè yo vize sou wòl ou.');
+    }else{
+      updatePushNotificationUI(false,'Aktive push pou resevwa alèt selon wòl ou.');
+      maybePromptPushActivation();
+    }
   }).catch(function(error){console.warn('[Push] Could not inspect subscription:',error.message);});
+}
+
+function maybePromptPushActivation(){
+  if(!CURRENT_MEMBERSHIP||!AUTH_USER_ID||!('Notification' in window)
+    ||Notification.permission==='denied'||document.getElementById('push-optin-prompt'))return;
+  var dismissedAt=0;
+  try{dismissedAt=Number(localStorage.getItem('konektem_push_prompt_'+AUTH_USER_ID)||0);}catch(error){}
+  if(dismissedAt&&Date.now()-dismissedAt<30*86400000)return;
+  var messages={
+    owner:'Aktive notifikasyon pou w resevwa alèt sou prezans ak aktivite ekip biznis ou a.',
+    manager:'Aktive notifikasyon pou resevwa anons administratè yo voye bay wòl manadjè.',
+    cashier:'Aktive notifikasyon pou resevwa anons administratè yo voye bay wòl kesye.',
+    seller:'Aktive notifikasyon pou resevwa anons administratè yo voye bay wòl vandè.'
+  };
+  var overlay=document.createElement('div');
+  overlay.id='push-optin-prompt';
+  overlay.style.cssText='position:fixed;inset:0;z-index:3000;background:rgba(5,15,24,.72);display:flex;align-items:center;justify-content:center;padding:18px;';
+  overlay.innerHTML='<div style="width:min(420px,100%);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:16px;padding:22px;box-shadow:0 20px 70px rgba(0,0,0,.35);">'
+    +'<div style="font-size:20px;font-weight:800;margin-bottom:8px;">🔔 Aktive notifikasyon yo</div>'
+    +'<p style="font-size:14px;line-height:1.55;color:var(--text2);margin:0 0 18px;">'
+    +(messages[CURRENT_MEMBERSHIP.role]||'Aktive notifikasyon pou resevwa mesaj ki konsène wòl ou.')
+    +' Navigatè a ap mande pèmisyon w.</p>'
+    +'<div style="display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap;">'
+    +'<button type="button" id="push-optin-later" class="btn-o" style="padding:9px 13px;">Pita</button>'
+    +'<button type="button" id="push-optin-enable" class="btn-g" style="padding:9px 13px;">Aktive</button>'
+    +'</div></div>';
+  document.body.appendChild(overlay);
+  function closePrompt(dismiss){
+    if(dismiss){
+      try{localStorage.setItem('konektem_push_prompt_'+AUTH_USER_ID,String(Date.now()));}catch(error){}
+    }
+    overlay.remove();
+  }
+  document.getElementById('push-optin-later').addEventListener('click',function(){closePrompt(true);});
+  document.getElementById('push-optin-enable').addEventListener('click',function(){
+    closePrompt(false);
+    requestNotifPermission();
+  });
 }
 
 function pushApiRequest(action,method,data){
@@ -3478,8 +3579,8 @@ async function requestNotifPermission(){
     notif('Navigatè sa a pa sipòte push web.','err');
     return;
   }
-  if(!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner'){
-    notif('Se pwopriyetè a sèlman ki ka aktive alèt pou ekip la.','err');
+  if(!CURRENT_MEMBERSHIP){
+    notif('Konekte nan yon kont aktif pou aktive notifikasyon yo.','err');
     return;
   }
   if(!window.isSecureContext){
@@ -3487,7 +3588,8 @@ async function requestNotifPermission(){
     return;
   }
   try{
-    var permission=await Notification.requestPermission();
+    var permission=Notification.permission;
+    if(permission!=='granted')permission=await Notification.requestPermission();
     if(permission!=='granted'){
       updatePushNotificationUI(false,'Pèmisyon navigatè a pa aktive. Pèmèt notifikasyon nan paramèt navigatè a.');
       notif('Pèmèt notifikasyon nan navigatè a pou kontinye.','err');
@@ -3495,15 +3597,34 @@ async function requestNotifPermission(){
     }
     var registration=await navigator.serviceWorker.ready;
     var existing=await registration.pushManager.getSubscription();
+    var config=await pushApiRequest('config','GET');
     if(existing){
+      var currentStatus=await pushApiRequest('subscription-status','POST',{
+        businessId:CURRENT_BIZ_ID,endpoint:existing.endpoint
+      });
+      if(!currentStatus.subscribed){
+        await pushApiRequest('subscribe','POST',{
+          businessId:CURRENT_BIZ_ID,subscription:existing.toJSON()
+        });
+        if(config.platformAdmin){
+          await pushApiRequest('subscribe','POST',{
+            businessId:'__platform__',subscription:existing.toJSON()
+          });
+        }
+        try{localStorage.setItem('konektem_push_prompt_'+AUTH_USER_ID,String(Date.now()));}catch(error){}
+        updatePushNotificationUI(true,CURRENT_MEMBERSHIP.role==='owner'
+          ?'Alèt push aktive pou aktivite ekip la sou aparèy sa a.'
+          :'Alèt push aktive pou mesaj administratè yo vize sou wòl ou.');
+        notif('✅ Alèt push aktive sou aparèy sa a.','ok');
+        return;
+      }
       await pushApiRequest('unsubscribe','POST',{businessId:CURRENT_BIZ_ID,endpoint:existing.endpoint});
-      await pushApiRequest('unsubscribe','POST',{businessId:'__platform__',endpoint:existing.endpoint});
-      await existing.unsubscribe();
-      updatePushNotificationUI(false,'Alèt push pou pwopriyetè a dezaktive.');
+      if(config.platformAdmin)
+        await pushApiRequest('unsubscribe','POST',{businessId:'__platform__',endpoint:existing.endpoint});
+      updatePushNotificationUI(false,'Notifikasyon yo dezaktive sou aparèy sa a.');
       notif('Alèt push dezaktive.','ok');
       return;
     }
-    var config=await pushApiRequest('config','GET');
     var subscription=await registration.pushManager.subscribe({
       userVisibleOnly:true,
       applicationServerKey:pushApplicationKey(config.publicKey)
@@ -3517,8 +3638,11 @@ async function requestNotifPermission(){
         businessId:'__platform__',subscription:subscriptionData
       });
     }
-    updatePushNotificationUI(true,'Alèt push ekip la aktive sou aparèy sa a.');
-    notif('✅ Alèt push ekip la aktive.','ok');
+    try{localStorage.setItem('konektem_push_prompt_'+AUTH_USER_ID,String(Date.now()));}catch(error){}
+    updatePushNotificationUI(true,CURRENT_MEMBERSHIP.role==='owner'
+      ?'Alèt push aktive pou aktivite ekip la sou aparèy sa a.'
+      :'Alèt push aktive pou mesaj administratè yo vize sou wòl ou.');
+    notif('✅ Alèt push aktive sou aparèy sa a.','ok');
   }catch(error){
     console.error('[Push] Permission flow failed:',error.message);
     notif(error.message||'Pa t kapab aktive push.','err');

@@ -14,6 +14,18 @@ CREATE TABLE IF NOT EXISTS public.push_subscriptions (
 CREATE INDEX IF NOT EXISTS push_subscriptions_owner_business_idx
   ON public.push_subscriptions (owner_user_id, business_id);
 
+ALTER TABLE public.push_subscriptions
+  ADD COLUMN IF NOT EXISTS subscriber_email text;
+
+UPDATE public.push_subscriptions AS subscriptions
+SET subscriber_email = lower(users.email)
+FROM auth.users AS users
+WHERE subscriptions.owner_user_id = users.id
+  AND subscriptions.subscriber_email IS NULL;
+
+CREATE INDEX IF NOT EXISTS push_subscriptions_subscriber_email_idx
+  ON public.push_subscriptions (lower(subscriber_email));
+
 ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.push_subscriptions FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.push_subscriptions TO service_role;
