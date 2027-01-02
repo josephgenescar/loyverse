@@ -15,10 +15,22 @@ function getDueEvents(users, now){
       var trialStart = new Date(user.trial_start || user.created_at || '').getTime();
       var trialDays = Number(user.trial_days) || 7;
       var trialEnd = trialStart + trialDays * DAY;
+      var trialReminderAt = trialEnd - 3 * DAY;
       if(Number.isFinite(trialStart) && trialEnd <= now && trialEnd > cutoff){
+        events.push({
+          eventId: 'customer-trial-expired:'+userId+':'+trialEnd,
+          type: 'customer_trial_expired',
+          details: {email: user.email, bizname: user.bizname}
+        });
         events.push({
           eventId: 'platform-trial-expired:'+userId+':'+trialEnd,
           type: 'platform_trial_expired',
+          details: {email: user.email, bizname: user.bizname}
+        });
+      }else if(Number.isFinite(trialStart) && trialReminderAt <= now && trialReminderAt > cutoff && trialEnd > now){
+        events.push({
+          eventId: 'customer-trial-ending:'+userId+':'+trialEnd,
+          type: 'customer_trial_ending',
           details: {email: user.email, bizname: user.bizname}
         });
       }
@@ -30,11 +42,21 @@ function getDueEvents(users, now){
       var endingSoonAt = premiumEnd - 3 * DAY;
       if(Number.isFinite(premiumStart) && premiumEnd <= now && premiumEnd > cutoff){
         events.push({
+          eventId: 'customer-subscription-expired:'+userId+':'+premiumEnd,
+          type: 'customer_subscription_expired',
+          details: {email: user.email, bizname: user.bizname, plan: user.premium_plan}
+        });
+        events.push({
           eventId: 'platform-subscription-expired:'+userId+':'+premiumEnd,
           type: 'platform_subscription_expired',
           details: {email: user.email, bizname: user.bizname, plan: user.premium_plan}
         });
       }else if(Number.isFinite(premiumStart) && endingSoonAt <= now && endingSoonAt > cutoff && premiumEnd > now){
+        events.push({
+          eventId: 'customer-subscription-ending:'+userId+':'+premiumEnd,
+          type: 'customer_subscription_ending',
+          details: {email: user.email, bizname: user.bizname, plan: user.premium_plan}
+        });
         events.push({
           eventId: 'platform-subscription-ending:'+userId+':'+premiumEnd,
           type: 'platform_subscription_ending',
@@ -76,9 +98,15 @@ exports.handler = async function(){
     var events = getDueEvents(users, Date.now());
     var sent = 0;
     for(var i=0;i<events.length;i++){
-      var result = await pushNotifications.notifyPlatformAdmins(
-        events[i].eventId, events[i].type, events[i].details
-      );
+      var isPlatformEvent = events[i].type.indexOf('platform_') === 0;
+      var result = isPlatformEvent
+        ? await pushNotifications.notifyPlatformAdmins(events[i].eventId, events[i].type, events[i].details)
+        : await pushNotifications.notifyCustomer(
+          events[i].details.email,
+          events[i].eventId,
+          events[i].type,
+          events[i].details
+        );
       if(result.sent) sent++;
     }
     return {

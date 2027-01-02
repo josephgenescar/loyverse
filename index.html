@@ -489,8 +489,15 @@ function notifyPlatformSignup(accessToken,userId,email){
     headers:headers,
     body:JSON.stringify({userId:userId,email:email})
   }).then(function(response){
-    if(!response.ok) return response.text().then(function(text){
-      console.warn('[Push] Platform signup alert was not delivered:',text);
+    return response.json().then(function(result){
+      if(!response.ok){
+        console.warn('[Push] Platform signup alert was not delivered:',result.error||response.status);
+      }else if(!result.sent){
+        console.warn('[Push] Platform signup alert had no successful deliveries:',{
+          targeted:result.targeted||0,
+          deliveryFailures:result.deliveryFailures||{}
+        });
+      }
     });
   }).catch(function(error){
     console.warn('[Push] Platform signup alert failed:',error.message);

@@ -15,8 +15,10 @@ process.env.ADMIN_SESSION_SECRET = 'admin-session-test-secret';
 
 var membershipRole = 'manager';
 var ownerSubscriptionsQueried = false;
+var subscriberEmailQueried = '';
 var platformSubscriptionBody = null;
 var platformSubscriptions = [];
+var emailSubscriptions = [];
 var businessSubscriptionBody = null;
 var broadcastRoleQueried = '';
 var originalFetch = global.fetch;
@@ -42,8 +44,13 @@ global.fetch = async function(input, options){
     }
   }else if(url.pathname.endsWith('/rest/v1/push_subscriptions')){
     if(method==='GET'){
-      ownerSubscriptionsQueried=url.searchParams.get('owner_user_id')==='in.(owner-id)';
-      data=[];
+      if(url.searchParams.has('subscriber_email')){
+        subscriberEmailQueried=url.searchParams.get('subscriber_email');
+        data=emailSubscriptions;
+      }else{
+        ownerSubscriptionsQueried=url.searchParams.get('owner_user_id')==='in.(owner-id)';
+        data=[];
+      }
     }else if(method==='POST')businessSubscriptionBody=JSON.parse(options.body);
   }else if(url.pathname.endsWith('/rest/v1/platform_push_subscriptions')){
     if(method==='POST')platformSubscriptionBody=JSON.parse(options.body);
@@ -153,6 +160,8 @@ test('signup without a returned auth session is verified against a recent Supaba
     body:JSON.stringify({userId:'new-user-id',email:'new-user@example.com'})
   });
   assert.equal(response.statusCode,200);
+  assert.equal(JSON.parse(response.body).targeted,0);
+  assert.equal(JSON.parse(response.body).sent,0);
 });
 
 test('active team members can subscribe and admins can target a role',async function(){
@@ -188,6 +197,66 @@ test('active team members can subscribe and admins can target a role',async func
   assert.equal(campaign.statusCode,200);
   assert.equal(broadcastRoleQueried,'eq.cashier');
   assert.equal(JSON.parse(campaign.body).targeted,0);
+});
+
+test('welcomes an owner after the first customer device opts in',async function(){
+  membershipRole='owner';
+  subscriberEmailQueried='';
+  emailSubscriptions=[];
+  try{
+    var response=await pushNotifications.handler({
+      httpMethod:'POST',
+      headers:{authorization:'Bearer user-test-token'},
+      queryStringParameters:{action:'subscribe'},
+      body:JSON.stringify({
+        businessId:'biz-1',
+        subscription:{endpoint:'https://push.test/customer',keys:{p256dh:'key',auth:'auth'}}
+      })
+    });
+    var result=JSON.parse(response.body);
+    assert.equal(response.statusCode,200);
+    assert.equal(result.welcomeSent,0);
+    assert.equal(subscriberEmailQueried,'eq.worker@example.com');
+    assert.equal(businessSubscriptionBody.subscriber_email,'worker@example.com');
+    var welcome=JSON.parse(pushNotifications.makePayload('customer_welcome',{},'Konektem',''));
+    assert.equal(welcome.title,'Byenveni sou Konektem');
+    assert.match(welcome.body,/Ajoute pwodwi/);
+    assert.equal(welcome.url,'/app.html');
+  }finally{
+    membershipRole='manager';
+    emailSubscriptions=[];
+  }
+});
+
+test('customer lifecycle notifications target that customer email and use distinct messages',async function(){
+  emailSubscriptions=[{
+    id:'customer-sub-2',
+    endpoint:'https://push.test/customer',
+    p256dh:'test-public-key',
+    auth:'test-auth-key'
+  }];
+  subscriberEmailQueried='';
+  try{
+    var result=await pushNotifications.notifyCustomer(
+      'Trial@Example.com',
+      'customer-trial-expired:trial-id:123',
+      'customer_trial_expired',
+      {}
+    );
+    assert.equal(subscriberEmailQueried,'eq.trial@example.com');
+    assert.equal(result.targeted,1);
+    assert.equal(result.sent,0);
+    assert.deepEqual(result.deliveryFailures,{unknown:1});
+    var ending=JSON.parse(pushNotifications.makePayload('customer_trial_ending',{},'Konektem',''));
+    var expired=JSON.parse(pushNotifications.makePayload('customer_trial_expired',{},'Konektem',''));
+    assert.equal(ending.title,'Esè gratis ou ap fini');
+    assert.match(ending.body,/3 jou/);
+    assert.equal(expired.title,'Kontinye sou Konektem');
+    assert.match(expired.body,/Esè gratis ou fini/);
+    assert.equal(expired.url,'/app.html');
+  }finally{
+    emailSubscriptions=[];
+  }
 });
 
 test('reports push service failures for subscribed devices without exposing endpoints',async function(){

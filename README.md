@@ -63,9 +63,9 @@ netlify dev
 
 ## Web Push pou administratè platfòm ak pwopriyetè biznis
 
-Push web la voye prezans anplwaye, lavant, ranbousman, alèt stock ba, depans ak salè bay pwopriyetè biznis la. Li voye nouvo enskripsyon, abònman Premium konfime, fen esè gratis la, rapèl 3 jou anvan abònman an fini, ak fen abònman an bay administratè platfòm la. Alèt platfòm yo mache menm lè Admin Panel la fèmen.
+Push web la voye prezans anplwaye, lavant, ranbousman, alèt stock ba, depans ak salè bay pwopriyetè biznis la. Lè yon nouvo kliyan enskri, sistèm nan voye yon alèt bay aparèy administratè platfòm ki deja abòne. Kliyan ki aktive push nan app la resevwa yon mesaj byenveni, yon rapèl 3 jou anvan esè gratis la fini, epi yon lòt mesaj lè esè a fini. Menm jan an, kliyan an ak administratè platfòm la resevwa rapèl 3 jou anvan yon abònman Premium fini ak yon mesaj lè li ekspire. Alèt yo ka parèt menm lè paj Admin Panel oswa app la fèmen.
 
-Apre manm ekip la konekte, aplikasyon an pwopoze aktivasyon push la yon fason ki adapte ak wòl li. Pwopriyetè yo resevwa aktivite ekip la; lòt wòl yo resevwa sèlman mesaj administratè platfòm lan vize pou yo. Nan Admin Panel → **Système → Notifications Push**, administratè a ka voye yon mesaj bay tout aparèy ki enskri, pwopriyetè yo, yon wòl, jiska 20 adrès imel, oswa administratè platfòm yo. Pou teste sou aparèy admin nan, peze **Alertes** anlè paj la pou aktive push la, epi voye kanpay la bay **Administrateurs de la plateforme**.
+Apre manm ekip la konekte, aplikasyon an pwopoze aktivasyon push la yon fason ki adapte ak wòl li. Pwopriyetè yo resevwa aktivite ekip la; lòt wòl yo resevwa sèlman mesaj administratè platfòm lan vize pou yo. Kliyan yo dwe aktive push nan app la pou resevwa mesaj byenveni ak rapèl plan yo. Administratè a dwe peze **Alertes** sou telefòn li yon sèl fwa epi aksepte pèmisyon an; apre enskripsyon sa a, telefòn nan ka resevwa nouvo enskripsyon menm lè Admin Panel la fèmen. Nan Admin Panel → **Système → Notifications Push**, administratè a ka voye yon mesaj bay tout aparèy ki enskri, pwopriyetè yo, yon wòl, jiska 20 adrès imel, oswa administratè platfòm yo.
 
 Anvan itilize:
 

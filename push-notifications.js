@@ -6,6 +6,7 @@ const SUPABASE_URL = process.env.SUPABASE_URL || 'https://mnpgapvltdrpztnjmeie.s
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || '';
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
 const PLATFORM_BUSINESS_ID = '__platform__';
+const CUSTOMER_EVENT_BUSINESS_ID = '__customers__';
 
 function response(statusCode, body){
   return {
@@ -116,7 +117,14 @@ function cleanText(value, maxLength){
 
 function makePayload(type, details, storeName, actorName){
   var amount = Number(details.amount || 0);
-  var title = 'Konektem · ' + (cleanText(storeName, 45) || 'Boutique');
+  var titles = {
+    customer_welcome: 'Byenveni sou Konektem',
+    customer_trial_ending: 'Esè gratis ou ap fini',
+    customer_trial_expired: 'Kontinye sou Konektem',
+    customer_subscription_ending: 'Plan Premium ou',
+    customer_subscription_expired: 'Renouvle Premium'
+  };
+  var title = titles[type] || 'Konektem · ' + (cleanText(storeName, 45) || 'Boutique');
   var body;
   if(type === 'attendance_in') body = actorName + ' kòmanse travay.';
   else if(type === 'attendance_out') body = actorName + ' fini travay.';
@@ -142,6 +150,21 @@ function makePayload(type, details, storeName, actorName){
   else if(type === 'platform_trial_expired'){
     body = 'Esè gratis la fini pou '+cleanText(details.bizname, 55)
       +(details.email ? ' ('+cleanText(details.email, 70)+')' : '')+'.';
+  }
+  else if(type === 'customer_welcome'){
+    body = 'Byenveni sou Konektem! Ajoute pwodwi ou yo, fè premye lavant ou, epi dekouvri zouti k ap ede biznis ou grandi.';
+  }
+  else if(type === 'customer_trial_ending'){
+    body = 'Esè gratis ou ap fini nan 3 jou. Chwazi Premium pou kontinye jere lavant ak stock san entèripsyon.';
+  }
+  else if(type === 'customer_trial_expired'){
+    body = 'Esè gratis ou fini. Konekte sou Konektem pou chwazi Premium epi kontinye sèvi ak zouti biznis ou yo.';
+  }
+  else if(type === 'customer_subscription_ending'){
+    body = 'Plan Premium ou ap fini nan 3 jou. Renouvle kounye a pou kontinye itilize zouti yo san entèripsyon.';
+  }
+  else if(type === 'customer_subscription_expired'){
+    body = 'Plan Premium ou fini. Chwazi yon plan nan Konektem pou kontinye sèvi ak zouti Premium yo.';
   }
   else if(type === 'platform_subscription_ending'){
     body = 'Abònman Premium la ap fini nan 3 jou pou '+cleanText(details.bizname, 55)
@@ -253,9 +276,28 @@ async function notifyPlatformAdmins(eventId, eventType, details){
   }
   subscriptions = platformSubscriptions.concat(subscriptions);
   var payload = makePayload(eventType, Object.assign({}, details, {eventId: eventId}), 'Konektem Platform', '');
-  var sent = payload ? await deliverToSubscriptions(subscriptions, payload) : 0;
+  var deliveryFailures = {};
+  var sent = payload ? await deliverToSubscriptions(subscriptions, payload, deliveryFailures) : 0;
   if(sent) await markSent(eventId, PLATFORM_BUSINESS_ID, eventType);
-  return {sent: sent};
+  return {sent: sent, targeted: subscriptions.length, deliveryFailures: deliveryFailures};
+}
+
+async function notifyCustomer(email, eventId, eventType, details){
+  var customerEmail = String(email || '').trim().toLowerCase();
+  if(!customerEmail) return {sent: 0, targeted: 0};
+  requirePushConfig();
+  if(await alreadySent(eventId)) return {sent: 0, targeted: 0, duplicate: true};
+  var subscriptions = uniqueSubscriptions(await getSubscriptionsByEmail(customerEmail));
+  var payload = makePayload(
+    eventType,
+    Object.assign({}, details, {email: customerEmail, eventId: eventId}),
+    'Konektem',
+    ''
+  );
+  var deliveryFailures = {};
+  var sent = payload ? await deliverToSubscriptions(subscriptions, payload, deliveryFailures) : 0;
+  if(sent) await markSent(eventId, CUSTOMER_EVENT_BUSINESS_ID, eventType);
+  return {sent: sent, targeted: subscriptions.length, deliveryFailures: deliveryFailures};
 }
 
 async function getAllRows(path){
@@ -329,6 +371,8 @@ async function getBroadcastAudience(audience){
 }
 
 exports.notifyPlatformAdmins = notifyPlatformAdmins;
+exports.notifyCustomer = notifyCustomer;
+exports.makePayload = makePayload;
 
 exports.handler = async function(event){
   if(event.httpMethod === 'OPTIONS') return response(200, {});
@@ -430,8 +474,17 @@ exports.handler = async function(event){
       }catch(error){
         signupUser = await verifyRecentSignup(body.userId, body.email);
       }
-      await notifyPlatformAdmins('platform-signup:' + signupUser.id, 'platform_signup', {email: signupUser.email});
-      return response(200, {success: true});
+      var signupNotification = await notifyPlatformAdmins(
+        'platform-signup:' + signupUser.id,
+        'platform_signup',
+        {email: signupUser.email}
+      );
+      return response(200, {
+        success: true,
+        targeted: signupNotification.targeted,
+        sent: signupNotification.sent,
+        deliveryFailures: signupNotification.deliveryFailures
+      });
     }
 
     var user = await authenticate(event);
@@ -450,12 +503,13 @@ exports.handler = async function(event){
       var businessId = cleanText(body.businessId, 120);
       var endpoint = body.subscription && body.subscription.endpoint;
       var keys = body.subscription && body.subscription.keys;
+      var member = null;
       if(!endpoint || !keys || !keys.p256dh || !keys.auth) return response(400, {error: 'Abònman push la pa konplè.'});
       if(businessId === PLATFORM_BUSINESS_ID){
         var admins = String(process.env.PUSH_PLATFORM_ADMIN_USER_IDS || '').split(',').map(function(id){return id.trim();});
         if(!admins.includes(user.id)) return response(403, {error: 'Ou pa otorize pou aktive alèt platfòm.'});
       }else{
-        var member = await getMembership(businessId, user.id);
+        member = await getMembership(businessId, user.id);
         if(!member) return response(403, {error: 'Ou pa yon manm aktif nan biznis sa a.'});
       }
       await restRequest('push_subscriptions?on_conflict=business_id,endpoint', 'POST', {
@@ -467,7 +521,21 @@ exports.handler = async function(event){
         auth: keys.auth,
         updated_at: new Date().toISOString()
       }, 'resolution=merge-duplicates,return=minimal');
-      return response(200, {success: true});
+      var welcomeSent = 0;
+      if(member&&member.role==='owner'&&user.email){
+        try{
+          var welcome = await notifyCustomer(
+            user.email,
+            'customer-welcome:'+user.id,
+            'customer_welcome',
+            {}
+          );
+          welcomeSent = welcome.sent || 0;
+        }catch(error){
+          console.error('[Push] Customer welcome failed:',error.message);
+        }
+      }
+      return response(200, {success: true, welcomeSent: welcomeSent});
     }
 
     if(action === 'unsubscribe' && event.httpMethod === 'POST'){
