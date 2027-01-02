@@ -47,6 +47,8 @@ Konektem kounye a bay kontwòl revni, depans operasyonèl, coût machandiz, pwof
 
 Premium itilize 4Poch Gateway. Pri yo se 20 USD pou mwa a ak 100 USD pou ane a; chak acha oswa renouvèlman fèt manyèlman nan checkout 4Poch la, pa gen retrè otomatik chak mwa. Backend la fikse pri a epi li verifye peman an sou API 4Poch la anvan li aktive Premium.
 
+Anvan checkout 4Poch la ka anrejistre peman, kouri `supabase-4poch-payments.sql` nan SQL Editor menm pwojè Supabase Konektem lan; li prepare `konektem_payments` ak metadata Premium sou `konektem_users`, epi li kanpe si li jwenn order ID oswa payment token ki double. Li mande schema debaz Konektem lan, espesyalman `konektem_users`. Migrasyon an pa egzekite otomatikman lè w deploye. Aksè owner la bezwen `team_members`; si migrasyon ekip la poko aplike, revize preflight la epi aplike `supabase-team-access-migration.sql` apre migrasyon 4Poch la.
+
 1. Mete API key 4Poch la ak secret key 4Poch la kòm Netlify environment variables `FPOCH_API_KEY` ak `FPOCH_SECRET_KEY`. Pou tès, sèvi ak kle Test ki kòmanse ak `test_gw_` ak `test_sk_`. Kle Live ki kòmanse ak `gw_` ak `sk_` se pou peman reyèl sèlman; pa mete yo nan Git oswa frontend.
 2. Mete `SITE_URL` sou URL HTTPS piblik sit la, pa egzanp `https://konektem.netlify.app`. URL retou a kreye otomatikman kòm `/payment-return.html?provider=4poch`; mete webhook 4Poch la sou `https://DOMEN-OU/webhook/4poch`. Webhook lokal pa ka rive jwenn san tunnel HTTPS piblik.
 3. Pou Netlify Dev, kopye `.env.example` nan `.env`, mete kle Test yo ansanm ak `SUPABASE_ANON_KEY` ak `SUPABASE_SERVICE_KEY`, epi rekòmanse Netlify Dev:
