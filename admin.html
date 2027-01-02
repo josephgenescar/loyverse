@@ -967,12 +967,16 @@ function sendPushCampaign(){
       return data;
     });
   }).then(function(data){
-    var status=data.sent
-      ?data.sent+' notification(s) acceptée(s) par les services Push.'
-      :'Aucun appareil abonné trouvé pour cette sélection.';
+    var targeted=Number(data.targeted)||0;
+    var sent=Number(data.sent)||0;
+    var status=sent
+      ?sent+' notification(s) acceptée(s) par les services Push sur '+targeted+' appareil(s) ciblé(s).'
+      :targeted
+        ?targeted+' appareil(s) ciblé(s), mais aucun envoi n’a été accepté. Vérifiez la permission et la validité des abonnements Push.'
+        :'Aucun appareil abonné trouvé pour cette sélection.';
     if(result)result.textContent=status;
-    showToast(status,data.sent?'success':'error');
-    if(data.sent){
+    showToast(status,sent?'success':'error');
+    if(sent){
       document.getElementById('push-title').value='';
       document.getElementById('push-message').value='';
     }
