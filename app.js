@@ -662,12 +662,16 @@ function bootstrapMembership(){
 }
 
 function do4Poch(triggerButton){
+  var lockedPaymentStatus=triggerButton&&document.getElementById('locked-payment-status');
   if(!can('settings')||!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner'){
+    if(lockedPaymentStatus)
+      lockedPaymentStatus.textContent='Se pwopriyetè boutik la sèlman ki ka fè peman sa a.';
     notif('Se pwopriyetè biznis la sèlman ki ka achte oswa renouvle Premium.','err');
     return;
   }
   var plan=S.selPlanId||'mensuel';
   var btn=triggerButton||document.getElementById('4poch-btn');
+  if(lockedPaymentStatus) lockedPaymentStatus.textContent='Koneksyon ak 4Poch...';
   if(btn){btn.disabled=true;btn.textContent='⏳ Koneksyon ak 4Poch...';}
   ensureAuthSession().then(function(){
     return fetch('/.netlify/functions/4poch-payment',{
@@ -699,6 +703,8 @@ function do4Poch(triggerButton){
       btn.disabled=false;
       btn.textContent='Peye '+(plan==='annuel'?'100 USD/an':'20 USD/mwa')+' ak 4Poch';
     }
+    if(lockedPaymentStatus)
+      lockedPaymentStatus.textContent=error.message||'4Poch pa disponib kounye a.';
     notif(error.message||'4Poch pa disponib kounye a.','err');
   });
 }
@@ -1606,20 +1612,74 @@ function showLockedWall(){
 
   var title = document.createElement('div');
   title.style.cssText = 'font-size:22px;font-weight:800;color:#fff;margin-bottom:10px;';
-  title.textContent = 'Acces bloke';
+  title.textContent = 'Abònman an ekspire';
 
   var sub = document.createElement('div');
-  sub.style.cssText = 'font-size:13px;color:rgba(255,255,255,.5);line-height:1.7;margin-bottom:24px;';
-  sub.textContent = 'Ou bezwen renouvle abonnman ou pou gen acces ak Konektem. Peye via MonCash epi kontakte nou.';
+  sub.style.cssText = 'font-size:13px;color:rgba(255,255,255,.65);line-height:1.7;margin-bottom:18px;';
+  sub.textContent = 'Chwazi yon plan epi peye an sekirite ak 4Poch pou reaktive aksè Konektem.';
 
-  var btn = document.createElement('a');
-  btn.href   = 'https://wa.me/'+WHATSAPP_NUM+'?text=Mwen vle renouvle plan Konektem mwen';
-  btn.target = '_blank';
-  btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;padding:13px 28px;background:#25D366;border-radius:10px;color:#fff;font-weight:800;font-size:14px;text-decoration:none;';
-  btn.textContent = '💬 Kontakte nou sou WhatsApp';
+  var planGroup = document.createElement('div');
+  planGroup.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;';
+  var selectedPlan = S.selPlanId || 'mensuel';
+  var planButtons = {};
+  [
+    {id:'mensuel',label:'Mensuel',price:'20 USD/mois'},
+    {id:'annuel',label:'Anyèl',price:'100 USD/an'}
+  ].forEach(function(plan){
+    var planButton = document.createElement('button');
+    planButton.type = 'button';
+    planButton.setAttribute('aria-pressed',String(selectedPlan===plan.id));
+    planButton.style.cssText = 'padding:11px 8px;border:1px solid '+(selectedPlan===plan.id?'#22c55e':'rgba(255,255,255,.2)')+';border-radius:9px;background:'+(selectedPlan===plan.id?'rgba(34,197,94,.16)':'rgba(255,255,255,.05)')+';color:#fff;font-weight:700;cursor:pointer;';
+    planButton.textContent = plan.label+' · '+plan.price;
+    planButton.onclick = function(){
+      selectedPlan = plan.id;
+      S.selPlanId = plan.id;
+      Object.keys(planButtons).forEach(function(id){
+        var active = id===selectedPlan;
+        planButtons[id].setAttribute('aria-pressed',String(active));
+        planButtons[id].style.borderColor = active?'#22c55e':'rgba(255,255,255,.2)';
+        planButtons[id].style.background = active?'rgba(34,197,94,.16)':'rgba(255,255,255,.05)';
+      });
+    };
+    planButtons[plan.id] = planButton;
+    planGroup.appendChild(planButton);
+  });
 
-  inner.appendChild(ico); inner.appendChild(title);
-  inner.appendChild(sub); inner.appendChild(btn);
+  var payButton = document.createElement('button');
+  payButton.id = 'locked-pay-btn';
+  payButton.type = 'button';
+  payButton.style.cssText = 'width:100%;padding:14px 18px;border:0;border-radius:10px;background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;font-weight:800;font-size:15px;cursor:pointer;';
+  payButton.textContent = '💳 Peye ak 4Poch';
+  payButton.onclick = function(){
+    S.selPlanId = selectedPlan;
+    do4Poch(payButton);
+  };
+
+  var paymentStatus = document.createElement('div');
+  paymentStatus.id = 'locked-payment-status';
+  paymentStatus.setAttribute('role','status');
+  paymentStatus.setAttribute('aria-live','polite');
+  paymentStatus.style.cssText = 'min-height:18px;margin-top:8px;color:#fecaca;font-size:12px;line-height:1.5;';
+
+  var ownerHint = document.createElement('div');
+  ownerHint.style.cssText = 'font-size:11px;color:rgba(255,255,255,.45);line-height:1.5;margin-top:4px;';
+  ownerHint.textContent = 'Se pwopriyetè boutik la ki dwe fè peman an. Si kont lan te bloke pa erè, kontakte sipò.';
+
+  var supportLink = document.createElement('a');
+  supportLink.href = 'https://wa.me/'+WHATSAPP_NUM+'?text=Mwen bezwen asistans pou abònman Konektem mwen';
+  supportLink.target = '_blank';
+  supportLink.rel = 'noopener noreferrer';
+  supportLink.style.cssText = 'display:inline-block;margin-top:10px;color:#86efac;font-size:12px;text-decoration:underline;';
+  supportLink.textContent = 'Kontakte sipò sou WhatsApp';
+
+  inner.appendChild(ico);
+  inner.appendChild(title);
+  inner.appendChild(sub);
+  inner.appendChild(planGroup);
+  inner.appendChild(payButton);
+  inner.appendChild(paymentStatus);
+  inner.appendChild(ownerHint);
+  inner.appendChild(supportLink);
   wall.appendChild(inner);
   document.body.appendChild(wall);
 }
