@@ -3,6 +3,7 @@
 
 const https = require('https');
 const { URL } = require('url');
+const pushNotifications = require('./push-notifications');
 
 // ── CONFIG MonCash ──
 // Mete sa yo nan Netlify → Site Settings → Environment Variables:
@@ -281,6 +282,13 @@ exports.handler = async function(event){
 
         // Aktive Premium
         await activatePremiumInSupabase(email, plan, orderId);
+        await pushNotifications.notifyPlatformAdmins('platform-payment:'+orderId,'platform_payment',{
+          paymentId:orderId,
+          amount:paymentData.payment && (paymentData.payment.amount||paymentData.payment.cost) || 0,
+          currency:'HTG',
+          email:email,
+          plan:plan
+        }).catch(function(error){console.warn('[MonCash] Platform subscription push failed:',error.message);});
 
         return {
           statusCode: 200,

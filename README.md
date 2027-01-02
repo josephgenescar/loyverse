@@ -43,46 +43,40 @@ Anvan ou itilize sync cloud pou depans, achats, fournisseurs ak pewòl, kouri mi
 
 Konektem kounye a bay kontwòl revni, depans operasyonèl, coût machandiz, pwofi ak peman salè. Li pa ranplase yon sistèm kontablite legal doub-antre: balans, journal debit/kredi, taks legal, fich salè ak audit trail dwe ajoute anvan itilizasyon kòm kontablite ofisyèl.
 
-## Test 4Poch Gateway nan Netlify Dev
+## Peman abònman Premium ak 4Poch
 
-1. Enstale Netlify CLI epi lanse dev lokal la:
+Premium itilize 4Poch Gateway. Pri yo se 20 USD pou mwa a ak 100 USD pou ane a; chak acha oswa renouvèlman fèt manyèlman nan checkout 4Poch la, pa gen retrè otomatik chak mwa. Backend la fikse pri a epi li verifye peman an sou API 4Poch la anvan li aktive Premium.
+
+Anvan checkout 4Poch la ka anrejistre peman, kouri `supabase-4poch-payments.sql` nan SQL Editor menm pwojè Supabase Konektem lan; li prepare `konektem_payments` ak metadata Premium sou `konektem_users`, epi li kanpe si li jwenn order ID oswa payment token ki double. Li mande schema debaz Konektem lan, espesyalman `konektem_users`. Migrasyon an pa egzekite otomatikman lè w deploye. Aksè owner la bezwen `team_members`; si migrasyon ekip la poko aplike, revize preflight la epi aplike `supabase-team-access-migration.sql` apre migrasyon 4Poch la.
+
+1. Mete API key 4Poch la ak secret key 4Poch la kòm Netlify environment variables `FPOCH_API_KEY` ak `FPOCH_SECRET_KEY`. Pou tès, sèvi ak kle Test ki kòmanse ak `test_gw_` ak `test_sk_`. Kle Live ki kòmanse ak `gw_` ak `sk_` se pou peman reyèl sèlman; pa mete yo nan Git oswa frontend.
+2. Mete `SITE_URL` sou URL HTTPS piblik sit la, pa egzanp `https://konektem.netlify.app`. URL retou a kreye otomatikman kòm `/payment-return.html?provider=4poch`; mete webhook 4Poch la sou `https://DOMEN-OU/webhook/4poch`. Webhook lokal pa ka rive jwenn san tunnel HTTPS piblik.
+3. Pou Netlify Dev, kopye `.env.example` nan `.env`, mete kle Test yo ansanm ak `SUPABASE_ANON_KEY` ak `SUPABASE_SERVICE_KEY`, epi rekòmanse Netlify Dev:
 
 ```powershell
-npm install -g netlify-cli
 cd "C:\Users\PC\Downloads\abc konektem"
 netlify dev
 ```
 
-2. Kopye `.env.example` nan `.env`, epi ranplase sèlman valè kle 4Poch sandbox yo:
+4. Louvri `http://localhost:8888/app.html`, konekte kòm pwopriyetè biznis la, epi ale nan meni **Finances → Mon abonnement** pou chwazi plan an epi peye ak 4Poch. Teste acha, peman konfime, peman ki rete an atant, ak peman ki echwe nan mòd Test. Retou a verifye estati a sou server la; retounen sou paj la pa aktive Premium poukont li.
+5. Se kle yo ki detèmine si 4Poch ap trete peman an kòm Test oswa Live. Pa chanje pou Live jiskaske tout tès pase epi 4Poch apwouve kont komèsan an. Dokiman piblik 4Poch yo pa garanti dashboard la ap aksepte yon Netlify subdomain; si li refize `konektem.netlify.app`, mande sipò 4Poch oswa itilize yon domèn pèsonalize.
 
-```text
-FPOCH_API_KEY=test_gw_...
-FPOCH_SECRET_KEY=test_sk_...
-FPOCH_MODE=sandbox
-SITE_URL=http://localhost:8888
-```
+## Web Push pou administratè platfòm ak pwopriyetè biznis
 
-3. Louvri `http://localhost:8888/app.html`. Test 4Poch ap kreye peman sandbox sèlman si `FPOCH_API_KEY` ak `FPOCH_SECRET_KEY` kòmanse ak `test_gw_` ak `test_sk_`.
+Push web la voye prezans anplwaye, lavant, ranbousman, alèt stock ba, depans ak salè bay pwopriyetè biznis la. Li voye nouvo enskripsyon, abònman Premium konfime, fen esè gratis la, rapèl 3 jou anvan abònman an fini, ak fen abònman an bay administratè platfòm la. Alèt platfòm yo mache menm lè Admin Panel la fèmen.
 
-4. Test API dirèkteman avèk PowerShell:
+Apre manm ekip la konekte, aplikasyon an pwopoze aktivasyon push la yon fason ki adapte ak wòl li. Pwopriyetè yo resevwa aktivite ekip la; lòt wòl yo resevwa sèlman mesaj administratè platfòm lan vize pou yo. Nan Admin Panel → **Système → Notifications Push**, administratè a ka voye yon mesaj bay tout aparèy ki enskri, pwopriyetè yo, yon wòl, jiska 20 adrès imel, oswa administratè platfòm yo. Pou teste sou aparèy admin nan, peze **Alertes** anlè paj la pou aktive push la, epi voye kanpay la bay **Administrateurs de la plateforme**.
 
-```powershell
-$body = @{
-  email = "test@example.com"
-  plan = "mensuel"
-  site = "4POCH"
-} | ConvertTo-Json
+Anvan itilize:
 
-Invoke-RestMethod `
-  -Uri "http://localhost:8888/.netlify/functions/4poch-payment?action=create" `
-  -Method POST `
-  -ContentType "application/json" `
-  -Body $body
-```
+1. Kouri oswa rekouri `supabase-push-notifications.sql` nan Supabase SQL Editor pou kreye tab push yo, tankou abònman push administratè a.
+2. Kouri `npx web-push generate-vapid-keys` pou kreye kle VAPID yo; mete `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, ak `VAPID_SUBJECT` nan Netlify. Kenbe kle prive a kòm secret; pa mete l nan frontend oswa nan Git.
+3. Mete `SUPABASE_SERVICE_KEY` nan Netlify kòm secret environment variable.
+4. Asire `ADMIN_USER`, `ADMIN_PASSWORD`, ak `ADMIN_SESSION_SECRET` konfigire pou Admin Panel la.
+5. Konekte sou `admin.html`, peze **Alertes**, epi aksepte pèmisyon navigatè a. Itilizatè app yo dwe peze **Aktive** nan envitasyon an epi aksepte pèmisyon navigatè a.
+6. Fonksyon siveyans lan tcheke esè ak abònman yo chak èdtan sou Netlify. Li itilize `trial_start`/`trial_days` (7 jou si pa gen valè) epi menm dire 30/365 jou aplikasyon an itilize pou Premium.
 
-Repons la dwe retounen `checkout_url` ak `orderId`.
-
-Webhook la se `http://localhost:8888/webhook/4poch`. Dashboard 4Poch pa ka voye webhook nan localhost dirèkteman; itilize yon tunnel public pandan dev oswa teste webhook `4Poch → Test Webhook` sou yon URL deploy Netlify.
+Pou Netlify Dev, mete menm varyab yo nan `.env` epi rekòmanse `netlify dev`. Netlify Dev pa egzekite fonksyon pwograme yo otomatikman; alèt ki depann de lè a teste sou Netlify apre deplwaman. `.env` pa dwe commit.
 
 ## QR MonCash et NatCash des commerçants
 

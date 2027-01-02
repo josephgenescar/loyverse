@@ -17,7 +17,7 @@
   to = "/payment-return.html"
   status = 200
 
-# 4Poch webhook
+# 4Poch subscription webhook
 [[redirects]]
   from = "/webhook/4poch"
   to = "/.netlify/functions/4poch-webhook"

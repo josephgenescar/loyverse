@@ -2,6 +2,7 @@
 // PayPal Checkout pou plan Premium yo. Pa mete client secret nan frontend lan.
 const https = require('https');
 const { URL } = require('url');
+const pushNotifications = require('./push-notifications');
 
 const SUPA_URL = process.env.SUPABASE_URL || 'https://mnpgapvltdrpztnjmeie.supabase.co';
 const SUPA_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY || '';
@@ -83,6 +84,13 @@ exports.handler=async function(event){
       if(!payment || !payment.user_email) throw new Error('Peman PayPal sa a pa jwenn nan bazdone a');
       await supabase('/rest/v1/konektem_payments?order_id=eq.'+encodeURIComponent(orderId),'PATCH',{status:'confirmed',transaction_id:captureId,confirmed_at:new Date().toISOString()});
       await supabase('/rest/v1/konektem_users?email=eq.'+encodeURIComponent(payment.user_email),'PATCH',{plan:'premium',status:'active',premium_date:new Date().toISOString(),premium_plan:payment.plan||'mensuel',premium_order_id:orderId});
+      await pushNotifications.notifyPlatformAdmins('platform-payment:'+orderId,'platform_payment',{
+        paymentId:orderId,
+        amount:payment.amount||0,
+        currency:'USD',
+        email:payment.user_email,
+        plan:payment.plan||'mensuel'
+      }).catch(error=>console.warn('[PayPal] Platform subscription push failed:',error.message));
       return {statusCode:200,headers:{...CORS,'Content-Type':'application/json'},body:JSON.stringify({success:true,status:'confirmed',transactionId:captureId})};
     }
     return {statusCode:400,headers:CORS,body:JSON.stringify({success:false,error:'Action enkoni'})};

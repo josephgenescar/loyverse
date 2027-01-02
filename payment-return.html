@@ -48,10 +48,11 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#0D1F2D;color:#fff;mi
 <script>
 // Jwenn params URL
 var params = new URLSearchParams(window.location.search);
-var orderId = params.get('order') || params.get('token') || '';
+var orderId = params.get('order') || params.get('reference') || '';
 var email   = params.get('email') || '';
 var plan    = params.get('plan')  || 'mensuel';
 var provider = params.get('provider') || 'moncash';
+var cancelled = params.get('cancelled') === '1';
 
 function setUI(type, ico, title, sub, statusTxt){
   document.getElementById('ico').textContent   = ico;
@@ -67,13 +68,25 @@ function setUI(type, ico, title, sub, statusTxt){
 function showDetail(orderId, plan, amount){
   var el = document.getElementById('detail');
   el.style.display = 'block';
-  el.innerHTML = [
-    '<div class="detail-row"><span>Nimewo kòmand</span><span>' + orderId + '</span></div>',
-    '<div class="detail-row"><span>Plan</span><span>' + (plan === 'annuel' ? 'Annuel' : 'Mensuel') + '</span></div>',
-    amount ? '<div class="detail-row"><span>Montan</span><span>$' + Number(amount).toLocaleString('en-US') + ' USD</span></div>' : '',
-    '<div class="detail-row"><span>Méthode</span><span>' + (provider === 'paypal' ? 'PayPal' : (provider === '4poch' ? '4Poch' : 'MonCash')) + '</span></div>',
-    '<div class="detail-row"><span>Date</span><span>' + new Date().toLocaleDateString('fr-FR') + '</span></div>',
-  ].join('');
+  var method=provider==='paypal'?'PayPal':provider==='4poch'?'4Poch':'MonCash';
+  var rows=[
+    ['Nimewo kòmand',orderId],
+    ['Plan',plan==='annuel'?'Annuel':'Mensuel'],
+    ['Méthode',method],
+    ['Date',new Date().toLocaleDateString('fr-FR')]
+  ];
+  if(amount) rows.splice(2,0,['Montan','$'+Number(amount).toLocaleString('en-US')+' USD']);
+  el.replaceChildren();
+  rows.forEach(function(row){
+    var line=document.createElement('div');
+    line.className='detail-row';
+    var label=document.createElement('span');
+    var value=document.createElement('span');
+    label.textContent=row[0];
+    value.textContent=row[1];
+    line.append(label,value);
+    el.appendChild(line);
+  });
 }
 
 // Verifye peman via Netlify Function
@@ -96,8 +109,9 @@ async function verifyPayment(){
 
     if(data.success && data.status === 'confirmed'){
       // Peman konfime!
+      var confirmedPlan=data.plan||plan;
       setUI('success','✅','Peman konfime!','Plan Premium ou aktive. Ou ka kòmanse itilize Konektem kounye a.','Peman konfime');
-      showDetail(orderId, plan, null);
+      showDetail(orderId, confirmedPlan, null);
 
       // Aktive Premium nan localStorage tou
       try {
@@ -106,7 +120,7 @@ async function verifyPayment(){
           var S = JSON.parse(stored);
           S.settings.plan = 'premium';
           S.settings.premiumDate = new Date().toISOString();
-          S.settings.premiumPlan = plan;
+          S.settings.premiumPlan = confirmedPlan;
           S.settings.premiumOrderId = orderId;
           localStorage.setItem('konektem_app', JSON.stringify(S));
         }
@@ -133,8 +147,14 @@ async function verifyPayment(){
   }
 }
 
-// Kòmanse verifikasyon
-verifyPayment();
+// Pa rele verifikasyon server la lè kliyan an te anile checkout la.
+if(cancelled){
+  setUI('failed','↩️','Peman an anile','Ou anile peman an. Premium poko aktive.','Peman anile');
+  showDetail(orderId,plan,null);
+  document.getElementById('actions').style.display='block';
+}else{
+  verifyPayment();
+}
 </script>
 </body>
 </html>

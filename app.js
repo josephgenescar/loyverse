@@ -409,12 +409,13 @@ function showExpiredWall(){
   var btn = document.createElement('button');
   btn.id = 'expired-pay-btn';
   btn.style.cssText = 'width:100%;padding:15px;border:none;border-radius:10px;background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;font-family:sans-serif;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:10px;';
-  btn.textContent = '⭐ Passer Premium — Peye via 4Poch';
+  btn.textContent = '⭐ Pase Premium — Peye ak 4Poch';
   btn.onclick = function(e){
     e.stopPropagation();
     wall.style.display = 'none';
+    document.body.style.overflow = '';
     S.selPlanId = 'mensuel';
-    do4Poch();
+    showPremium();
   };
 
   // Note peman
@@ -487,7 +488,7 @@ function selPlan(el,id,txt){
   document.querySelectorAll('.pm-plan').forEach(function(p){p.classList.remove('sel');});
   el.classList.add('sel'); S.selPlanId=id; S.selPlanTxt=txt;
   var fourPochBtn=document.getElementById('4poch-btn');
-  if(fourPochBtn && !fourPochBtn.disabled) fourPochBtn.textContent='4POCH · Peye '+txt+' ak 4Poch';
+  if(fourPochBtn && !fourPochBtn.disabled) fourPochBtn.textContent='Peye '+txt+' ak 4Poch';
 }
 
 // ════════════════════════════════════════
@@ -641,6 +642,8 @@ function bootstrapMembership(){
         S.settings.businessId=member.business_id;
         S.settings.cashier=member.name;
         save();
+      startAttendanceLog(member.name, member.role, 'in');
+      refreshPushNotificationStatus();
       return member;
     });
   }).catch(function(error){
@@ -658,30 +661,51 @@ function bootstrapMembership(){
   });
 }
 
-function do4Poch(){
-  if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}
-  var plan = S.selPlanId || 'mensuel';
-  var email = getCurrentUserEmail();
-  var btn = document.getElementById('4poch-btn');
-  if(!email){ notif('Konekte ak yon email anvan ou peye ak 4Poch.', 'err'); return; }
-  if(btn){ btn.disabled = true; btn.textContent = '⏳ Koneksyon 4Poch...'; }
-  fetch('/.netlify/functions/4poch-payment', {
-    method: 'POST',
-    headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({email: email, plan: plan, site: 'Konektem'})
-  }).then(function(r){
-    return r.text().then(function(text){
-      var data = null;
-      try{ data = text ? JSON.parse(text) : null; }catch(e){}
-      if(!r.ok) throw new Error(data && data.error || '4Poch pa disponib.');
+function do4Poch(triggerButton){
+  var lockedPaymentStatus=triggerButton&&document.getElementById('locked-payment-status');
+  if(!can('settings')||!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner'){
+    if(lockedPaymentStatus)
+      lockedPaymentStatus.textContent='Se pwopriyetè boutik la sèlman ki ka fè peman sa a.';
+    notif('Se pwopriyetè biznis la sèlman ki ka achte oswa renouvle Premium.','err');
+    return;
+  }
+  var plan=S.selPlanId||'mensuel';
+  var btn=triggerButton||document.getElementById('4poch-btn');
+  if(lockedPaymentStatus) lockedPaymentStatus.textContent='Koneksyon ak 4Poch...';
+  if(btn){btn.disabled=true;btn.textContent='⏳ Koneksyon ak 4Poch...';}
+  ensureAuthSession().then(function(){
+    return fetch('/.netlify/functions/4poch-payment',{
+      method:'POST',
+      headers:{
+        'Content-Type':'application/json',
+        'Authorization':'Bearer '+AUTH_ACCESS_TOKEN
+      },
+      body:JSON.stringify({
+        plan:plan,
+        businessId:CURRENT_BIZ_ID
+      })
+    });
+  }).then(function(response){
+    return response.text().then(function(text){
+      var data={};
+      try{data=text?JSON.parse(text):{};}catch(error){}
+      if(!response.ok) throw new Error(data.error||'4Poch pa disponib kounye a.');
       return data;
     });
   }).then(function(data){
-    if(data.success && data.redirectUrl){ window.location.href = data.redirectUrl; return; }
-    throw new Error(data.error || '4Poch pa disponib.');
-  }).catch(function(err){
-    if(btn){ btn.disabled = false; btn.textContent = '4POCH Peye ak 4Poch'; }
-    notif(err.message || '4Poch pa disponib.', 'err');
+    if(data.success&&data.redirectUrl){
+      window.location.href=data.redirectUrl;
+      return;
+    }
+    throw new Error(data.error||'4Poch pa retounen lyen peman an.');
+  }).catch(function(error){
+    if(btn){
+      btn.disabled=false;
+      btn.textContent='Peye '+(plan==='annuel'?'100 USD/an':'20 USD/mwa')+' ak 4Poch';
+    }
+    if(lockedPaymentStatus)
+      lockedPaymentStatus.textContent=error.message||'4Poch pa disponib kounye a.';
+    notif(error.message||'4Poch pa disponib kounye a.','err');
   });
 }
 
@@ -1340,13 +1364,16 @@ function syncSaleToCloud(sale){
         .then(function(rows){
           if(!rows.some(function(row){return row.cashier_user_id===AUTH_USER_ID;}))
             throw new Error('Une vente portant le même identifiant existe déjà.');
-          sale.syncPending=false;save();return true;
+          sale.syncPending=false;save();
+          sendOwnerPush('sale','sale:'+sale.id,{saleNo:sale.num,amount:sale.total});
+          return true;
         });
     }
     if(!response.ok) throw new Error('Enregistrement de la vente refusé ('+response.status+').');
     sale.syncPending=false;
     save();
     console.log('[Sync] Vente enregistrée:',sale.num);
+    sendOwnerPush('sale','sale:'+sale.id,{saleNo:sale.num,amount:sale.total});
     return true;
   })
   .catch(function(error){
@@ -1540,18 +1567,18 @@ function showRenewalWall(plan){
 
   var btn = document.createElement('button');
   btn.style.cssText = 'width:100%;padding:14px;border:none;border-radius:10px;background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;font-weight:800;font-size:15px;cursor:pointer;';
-  btn.textContent = '🔄 Renouvle Premium — Peye via 4Poch';
+  btn.textContent = '🔄 Renouvle Premium ak 4Poch';
   btn.onclick = function(e){
     e.stopPropagation();
     wall.style.display = 'none';
     document.body.style.overflow = '';
     S.selPlanId = plan;
-    do4Poch();
+    do4Poch(btn);
   };
 
   var note = document.createElement('div');
   note.style.cssText = 'font-size:11px;color:rgba(255,255,255,.25);margin-top:10px;';
-  note.textContent = '🔒 Peman san WhatsApp sou 4Poch Gateway';
+  note.textContent = '🔒 Peman sekirize atravè 4Poch Gateway';
 
   inner.appendChild(h);
   inner.appendChild(btn);
@@ -1585,20 +1612,66 @@ function showLockedWall(){
 
   var title = document.createElement('div');
   title.style.cssText = 'font-size:22px;font-weight:800;color:#fff;margin-bottom:10px;';
-  title.textContent = 'Acces bloke';
+  title.textContent = 'Abònman an ekspire';
 
   var sub = document.createElement('div');
-  sub.style.cssText = 'font-size:13px;color:rgba(255,255,255,.5);line-height:1.7;margin-bottom:24px;';
-  sub.textContent = 'Ou bezwen renouvle abonnman ou pou gen acces ak Konektem. Peye via MonCash epi kontakte nou.';
+  sub.style.cssText = 'font-size:13px;color:rgba(255,255,255,.65);line-height:1.7;margin-bottom:18px;';
+  sub.textContent = 'Chwazi yon plan epi peye an sekirite ak 4Poch pou reaktive aksè Konektem.';
 
-  var btn = document.createElement('a');
-  btn.href   = 'https://wa.me/'+WHATSAPP_NUM+'?text=Mwen vle renouvle plan Konektem mwen';
-  btn.target = '_blank';
-  btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;padding:13px 28px;background:#25D366;border-radius:10px;color:#fff;font-weight:800;font-size:14px;text-decoration:none;';
-  btn.textContent = '💬 Kontakte nou sou WhatsApp';
+  var planGroup = document.createElement('div');
+  planGroup.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;';
+  var selectedPlan = S.selPlanId || 'mensuel';
+  var planButtons = {};
+  [
+    {id:'mensuel',label:'Mensuel',price:'20 USD/mois'},
+    {id:'annuel',label:'Anyèl',price:'100 USD/an'}
+  ].forEach(function(plan){
+    var planButton = document.createElement('button');
+    planButton.type = 'button';
+    planButton.setAttribute('aria-pressed',String(selectedPlan===plan.id));
+    planButton.style.cssText = 'padding:11px 8px;border:1px solid '+(selectedPlan===plan.id?'#22c55e':'rgba(255,255,255,.2)')+';border-radius:9px;background:'+(selectedPlan===plan.id?'rgba(34,197,94,.16)':'rgba(255,255,255,.05)')+';color:#fff;font-weight:700;cursor:pointer;';
+    planButton.textContent = plan.label+' · '+plan.price;
+    planButton.onclick = function(){
+      selectedPlan = plan.id;
+      S.selPlanId = plan.id;
+      Object.keys(planButtons).forEach(function(id){
+        var active = id===selectedPlan;
+        planButtons[id].setAttribute('aria-pressed',String(active));
+        planButtons[id].style.borderColor = active?'#22c55e':'rgba(255,255,255,.2)';
+        planButtons[id].style.background = active?'rgba(34,197,94,.16)':'rgba(255,255,255,.05)';
+      });
+    };
+    planButtons[plan.id] = planButton;
+    planGroup.appendChild(planButton);
+  });
 
-  inner.appendChild(ico); inner.appendChild(title);
-  inner.appendChild(sub); inner.appendChild(btn);
+  var payButton = document.createElement('button');
+  payButton.id = 'locked-pay-btn';
+  payButton.type = 'button';
+  payButton.style.cssText = 'width:100%;padding:14px 18px;border:0;border-radius:10px;background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;font-weight:800;font-size:15px;cursor:pointer;';
+  payButton.textContent = '💳 Peye ak 4Poch';
+  payButton.onclick = function(){
+    S.selPlanId = selectedPlan;
+    do4Poch(payButton);
+  };
+
+  var paymentStatus = document.createElement('div');
+  paymentStatus.id = 'locked-payment-status';
+  paymentStatus.setAttribute('role','status');
+  paymentStatus.setAttribute('aria-live','polite');
+  paymentStatus.style.cssText = 'min-height:18px;margin-top:8px;color:#fecaca;font-size:12px;line-height:1.5;';
+
+  var ownerHint = document.createElement('div');
+  ownerHint.style.cssText = 'font-size:11px;color:rgba(255,255,255,.45);line-height:1.5;margin-top:4px;';
+  ownerHint.textContent = 'Se pwopriyetè boutik la sèlman ki ka renouvle abònman an.';
+
+  inner.appendChild(ico);
+  inner.appendChild(title);
+  inner.appendChild(sub);
+  inner.appendChild(planGroup);
+  inner.appendChild(payButton);
+  inner.appendChild(paymentStatus);
+  inner.appendChild(ownerHint);
   wall.appendChild(inner);
   document.body.appendChild(wall);
 }
@@ -1618,6 +1691,29 @@ function showBannedWall(){
     + '<a href="https://wa.me/'+WHATSAPP_NUM+'" target="_blank" style="display:inline-block;padding:11px 24px;background:#25D366;border-radius:8px;color:#fff;font-weight:800;font-size:14px;text-decoration:none;">💬 Kontakte Sipò</a>';
   wall.appendChild(inner);
   document.body.appendChild(wall);
+}
+
+function handlePendingPremiumCheckout(){
+  var plan='';
+  try{
+    plan=localStorage.getItem('konektem_pending_checkout')||'';
+    if(plan) localStorage.removeItem('konektem_pending_checkout');
+  }catch(error){return;}
+  if(!['mensuel','annuel'].includes(plan)) return;
+  if(!CURRENT_MEMBERSHIP||CURRENT_MEMBERSHIP.role!=='owner'){
+    notif('Se pwopriyetè biznis la sèlman ki ka achte Premium.','err');
+    return;
+  }
+  S.selPlanId=plan;
+  var plans=document.querySelectorAll('.pm-plan');
+  if(plans.length>1){
+    plans[0].classList.toggle('sel',plan==='mensuel');
+    plans[1].classList.toggle('sel',plan==='annuel');
+  }
+  var button=document.getElementById('4poch-btn');
+  if(button) button.textContent='Peye '+(plan==='annuel'?'100 USD/an':'20 USD/mwa')+' ak 4Poch';
+  showPremium();
+  notif('Boutik ou pare. Konfime plan ou pou kontinye ak peman 4Poch.','inf');
 }
 
 function startApp(){
@@ -1682,6 +1778,7 @@ function startApp(){
   var s=S.settings.sector;
   if(s==='restaurant') document.getElementById('f-resto').style.display='block';
   if(s==='pharmacie'){ document.getElementById('f-pharma').style.display='block'; document.getElementById('pharma-tab').style.display='block'; }
+  handlePendingPremiumCheckout();
 }
 function updateTopbar(){
   var s=S.settings;
@@ -1784,6 +1881,7 @@ function startAttendanceLog(name, role, action){
     existing.durationMin = Math.max(1, Math.round((now - new Date(existing.start)) / 60000));
     existing.status = 'sortie';
     save();
+    sendOwnerPush('attendance_out','attendance:'+existing.id+':out',{});
     return existing;
   }
   var entry = {
@@ -1799,6 +1897,7 @@ function startAttendanceLog(name, role, action){
   S.attendance.unshift(entry);
   if(S.attendance.length > 50) S.attendance = S.attendance.slice(0, 50);
   save();
+  if(action === 'in') sendOwnerPush('attendance_in','attendance:'+entry.id+':in',{});
   return entry;
 }
 
@@ -3022,6 +3121,7 @@ function applyRoleRestrictions(role){
 
 function quitterSession(){
   closeSb();
+  if(CURRENT_MEMBERSHIP) startAttendanceLog(CURRENT_MEMBERSHIP.name,CURRENT_MEMBERSHIP.role,'out');
   clearAuthSession();
   localStorage.removeItem('konektem_membership');
   window.location.replace('index.html');
@@ -3185,6 +3285,7 @@ function applyRefund(sale,reason){
     save();renderProds();renderRecu();
     var modal=document.getElementById('rembMov');if(modal)modal.remove();
     var retour=document.getElementById('retourMov');if(retour)retour.remove();
+    sendOwnerPush('refund','refund:'+sale.id,{saleNo:sale.num,amount:sale.total});
     notif('✅ Remboursement #'+sale.num+' — '+fmt(sale.total)+' — Stock rétabli','ok');
     showRecuRemboursement(sale);
     pullFromCloud();
@@ -3424,7 +3525,208 @@ function addCat(){ if(!can('articles')){notif('Accès refusé.','err');return;}v
 function renderCatList(){ document.getElementById('catList').innerHTML=S.categories.map(function(c){return '<div style="display:inline-flex;align-items:center;gap:4px;background:var(--accent-l);border:1px solid var(--accent-m);border-radius:20px;padding:3px 11px;font-size:12px;font-weight:700;color:var(--accent-d)">'+c+'<span style="cursor:pointer;margin-left:3px;color:var(--text3)" onclick="delCat(\''+c+'\')">✕</span></div>';}).join(''); }
 function delCat(cat){ if(!can('articles')){notif('Accès refusé.','err');return;}if(S.products.some(function(p){return p.category===cat;})){notif('Catégorie utilisée!','err');return;}S.categories=S.categories.filter(function(x){return x!==cat;});save();renderCatList();renderCatBar(); }
 function resetData(){ if(!can('settings')){notif('Accès réservé au propriétaire.','err');return;}if(!confirm('Effacer TOUTES les données?'))return;localStorage.removeItem(businessCacheKey(AUTH_USER_ID,CURRENT_BIZ_ID));location.reload(); }
-function requestNotifPermission(){ if(!('Notification' in window)){notif('Non supporté','err');return;}Notification.requestPermission().then(function(p){if(p==='granted'){notif('✅ Notifications activées','ok');new Notification('Konektem',{body:'Alertes stock activées!'});}else notif('Refusé','err');}); }
+function pushApplicationKey(value){
+  var padding='='.repeat((4-value.length%4)%4);
+  var base64=(value+padding).replace(/-/g,'+').replace(/_/g,'/');
+  var raw=atob(base64), output=new Uint8Array(raw.length);
+  for(var i=0;i<raw.length;i++) output[i]=raw.charCodeAt(i);
+  return output;
+}
+
+function updatePushNotificationUI(enabled, message){
+  var button=document.getElementById('push-notification-btn');
+  var status=document.getElementById('push-notification-status');
+  var roleButton=document.getElementById('role-push-btn');
+  if(button)button.textContent=enabled?'Dezaktive':'Aktive';
+  if(status)status.textContent=message;
+  if(roleButton){
+    var label=roleButton.querySelector('span:last-child');
+    if(label)label.textContent=enabled?'Dezaktive notifikasyon':'Aktive notifikasyon';
+  }
+}
+
+function refreshPushNotificationStatus(){
+  if(!CURRENT_MEMBERSHIP||!('serviceWorker' in navigator)||!('PushManager' in window)) return;
+  navigator.serviceWorker.register('/sw.js').then(function(){
+    return navigator.serviceWorker.ready;
+  }).then(function(registration){
+    return registration.pushManager.getSubscription();
+  }).then(function(subscription){
+    if(!subscription){
+      updatePushNotificationUI(false,'Aktive push pou resevwa alèt selon wòl ou.');
+      maybePromptPushActivation();
+      return null;
+    }
+    return pushApiRequest('subscription-status','POST',{
+      businessId:CURRENT_BIZ_ID,endpoint:subscription.endpoint
+    });
+  }).then(function(status){
+    if(!status)return;
+    if(status.subscribed){
+      updatePushNotificationUI(true,CURRENT_MEMBERSHIP.role==='owner'
+        ?'Alèt push aktive pou aktivite ekip la sou aparèy sa a.'
+        :'Alèt push aktive pou mesaj administratè yo vize sou wòl ou.');
+    }else{
+      updatePushNotificationUI(false,'Aktive push pou resevwa alèt selon wòl ou.');
+      maybePromptPushActivation();
+    }
+  }).catch(function(error){console.warn('[Push] Could not inspect subscription:',error.message);});
+}
+
+function maybePromptPushActivation(){
+  if(!CURRENT_MEMBERSHIP||!AUTH_USER_ID||!('Notification' in window)
+    ||Notification.permission==='denied'||document.getElementById('push-optin-prompt'))return;
+  var dismissedAt=0;
+  try{dismissedAt=Number(localStorage.getItem('konektem_push_prompt_'+AUTH_USER_ID)||0);}catch(error){}
+  if(dismissedAt&&Date.now()-dismissedAt<30*86400000)return;
+  var messages={
+    owner:'Aktive notifikasyon pou w resevwa alèt sou prezans ak aktivite ekip biznis ou a.',
+    manager:'Aktive notifikasyon pou resevwa anons administratè yo voye bay wòl manadjè.',
+    cashier:'Aktive notifikasyon pou resevwa anons administratè yo voye bay wòl kesye.',
+    seller:'Aktive notifikasyon pou resevwa anons administratè yo voye bay wòl vandè.'
+  };
+  var overlay=document.createElement('div');
+  overlay.id='push-optin-prompt';
+  overlay.style.cssText='position:fixed;inset:0;z-index:3000;background:rgba(5,15,24,.72);display:flex;align-items:center;justify-content:center;padding:18px;';
+  overlay.innerHTML='<div style="width:min(420px,100%);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:16px;padding:22px;box-shadow:0 20px 70px rgba(0,0,0,.35);">'
+    +'<div style="font-size:20px;font-weight:800;margin-bottom:8px;">🔔 Aktive notifikasyon yo</div>'
+    +'<p style="font-size:14px;line-height:1.55;color:var(--text2);margin:0 0 18px;">'
+    +(messages[CURRENT_MEMBERSHIP.role]||'Aktive notifikasyon pou resevwa mesaj ki konsène wòl ou.')
+    +' Navigatè a ap mande pèmisyon w.</p>'
+    +'<div style="display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap;">'
+    +'<button type="button" id="push-optin-later" class="btn-o" style="padding:9px 13px;">Pita</button>'
+    +'<button type="button" id="push-optin-enable" class="btn-g" style="padding:9px 13px;">Aktive</button>'
+    +'</div></div>';
+  document.body.appendChild(overlay);
+  function closePrompt(dismiss){
+    if(dismiss){
+      try{localStorage.setItem('konektem_push_prompt_'+AUTH_USER_ID,String(Date.now()));}catch(error){}
+    }
+    overlay.remove();
+  }
+  document.getElementById('push-optin-later').addEventListener('click',function(){closePrompt(true);});
+  document.getElementById('push-optin-enable').addEventListener('click',function(){
+    closePrompt(false);
+    requestNotifPermission();
+  });
+}
+
+function pushApiRequest(action,method,data){
+  return ensureAuthSession().then(function(){
+    return fetch('/.netlify/functions/push-notifications?action='+encodeURIComponent(action),{
+      method:method,
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+AUTH_ACCESS_TOKEN},
+      body:data==null?undefined:JSON.stringify(data)
+    });
+  }).then(function(response){
+    return response.json().then(function(result){
+      if(!response.ok)throw new Error(result.error||'Demann push la pa mache.');
+      return result;
+    });
+  });
+}
+
+async function requestNotifPermission(){
+  if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){
+    notif('Navigatè sa a pa sipòte push web.','err');
+    return;
+  }
+  if(!CURRENT_MEMBERSHIP){
+    notif('Konekte nan yon kont aktif pou aktive notifikasyon yo.','err');
+    return;
+  }
+  if(!window.isSecureContext){
+    notif('Push bezwen HTTPS oswa localhost.','err');
+    return;
+  }
+  try{
+    var permission=Notification.permission;
+    if(permission!=='granted')permission=await Notification.requestPermission();
+    if(permission!=='granted'){
+      updatePushNotificationUI(false,'Pèmisyon navigatè a pa aktive. Pèmèt notifikasyon nan paramèt navigatè a.');
+      notif('Pèmèt notifikasyon nan navigatè a pou kontinye.','err');
+      return;
+    }
+    var registration=await navigator.serviceWorker.ready;
+    var existing=await registration.pushManager.getSubscription();
+    var config=await pushApiRequest('config','GET');
+    if(existing){
+      var currentStatus=await pushApiRequest('subscription-status','POST',{
+        businessId:CURRENT_BIZ_ID,endpoint:existing.endpoint
+      });
+      if(!currentStatus.subscribed){
+        await pushApiRequest('subscribe','POST',{
+          businessId:CURRENT_BIZ_ID,subscription:existing.toJSON()
+        });
+        if(config.platformAdmin){
+          await pushApiRequest('subscribe','POST',{
+            businessId:'__platform__',subscription:existing.toJSON()
+          });
+        }
+        try{localStorage.setItem('konektem_push_prompt_'+AUTH_USER_ID,String(Date.now()));}catch(error){}
+        updatePushNotificationUI(true,CURRENT_MEMBERSHIP.role==='owner'
+          ?'Alèt push aktive pou aktivite ekip la sou aparèy sa a.'
+          :'Alèt push aktive pou mesaj administratè yo vize sou wòl ou.');
+        notif('✅ Alèt push aktive sou aparèy sa a.','ok');
+        return;
+      }
+      await pushApiRequest('unsubscribe','POST',{businessId:CURRENT_BIZ_ID,endpoint:existing.endpoint});
+      if(config.platformAdmin)
+        await pushApiRequest('unsubscribe','POST',{businessId:'__platform__',endpoint:existing.endpoint});
+      updatePushNotificationUI(false,'Notifikasyon yo dezaktive sou aparèy sa a.');
+      notif('Alèt push dezaktive.','ok');
+      return;
+    }
+    var subscription=await registration.pushManager.subscribe({
+      userVisibleOnly:true,
+      applicationServerKey:pushApplicationKey(config.publicKey)
+    });
+    var subscriptionData=subscription.toJSON();
+    await pushApiRequest('subscribe','POST',{
+      businessId:CURRENT_BIZ_ID,subscription:subscriptionData
+    });
+    if(config.platformAdmin){
+      await pushApiRequest('subscribe','POST',{
+        businessId:'__platform__',subscription:subscriptionData
+      });
+    }
+    try{localStorage.setItem('konektem_push_prompt_'+AUTH_USER_ID,String(Date.now()));}catch(error){}
+    updatePushNotificationUI(true,CURRENT_MEMBERSHIP.role==='owner'
+      ?'Alèt push aktive pou aktivite ekip la sou aparèy sa a.'
+      :'Alèt push aktive pou mesaj administratè yo vize sou wòl ou.');
+    notif('✅ Alèt push aktive sou aparèy sa a.','ok');
+  }catch(error){
+    console.error('[Push] Permission flow failed:',error.message);
+    notif(error.message||'Pa t kapab aktive push.','err');
+  }
+}
+
+function sendOwnerPush(type,eventId,details){
+  var ownerFinanceEvent=CURRENT_MEMBERSHIP&&CURRENT_MEMBERSHIP.role==='owner'
+    && ['expense','payroll','withdrawal'].includes(type);
+  if(!navigator.onLine||!CURRENT_MEMBERSHIP
+    || (CURRENT_MEMBERSHIP.role==='owner'&&!ownerFinanceEvent)) return Promise.resolve(false);
+  var authToken=AUTH_ACCESS_TOKEN;
+  return ensureAuthSession().then(function(){
+    return fetch('/.netlify/functions/push-notifications?action=event',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+(AUTH_ACCESS_TOKEN||authToken)},
+      keepalive:true,
+      body:JSON.stringify({
+        businessId:CURRENT_BIZ_ID,
+        eventId:String(eventId),
+        type:type,
+        details:details||{}
+      })
+    });
+  }).then(function(response){
+    if(!response.ok) return response.text().then(function(text){throw new Error(text||'Push request refused.');});
+    return true;
+  }).catch(function(error){
+    console.warn('[Push] Owner alert failed:',error.message);
+    return false;
+  });
+}
 
 // ── REÇU ──
 function recuFromSale(){ if(S.viewSale){closeMov('saleMov');showRecu(S.viewSale);} }
@@ -3610,10 +3912,12 @@ function openOwnerWithdrawalForm(){
       if(!proceed)return false;
     }
     if(!S.retraits)S.retraits=[];
-    S.retraits.unshift({id:uid(),date:new Date().toISOString(),description:desc,amount:amount});
+    var withdrawal={id:uid(),date:new Date().toISOString(),description:desc,amount:amount};
+    S.retraits.unshift(withdrawal);
     save();
     renderFinance();
     if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());
+    sendOwnerPush('withdrawal','withdrawal:'+withdrawal.id,{amount:amount});
     notif('🏦 Retrait enregistré','ok');
     return true;
   });
@@ -3636,7 +3940,8 @@ function openExpenseForm(){
   openFinanceModal(financeText('newExpense'),'<div class="fg"><label class="flbl">'+financeText('description')+' *</label><input class="finp" id="fx-desc" placeholder="..."></div><div class="f2"><div class="fg"><label class="flbl">'+financeText('category')+'</label><select class="fsel" id="fx-cat">'+categories.map(function(category){return '<option>'+category+'</option>';}).join('')+'</select></div><div class="fg"><label class="flbl">'+financeText('amount')+' *</label><input class="finp" id="fx-amount" type="number" min="0" placeholder="0"></div></div>',function(){
     var desc=document.getElementById('fx-desc').value.trim(),amount=Number(document.getElementById('fx-amount').value);
     if(!desc||!amount){notif(financeText('requiredExpense'),'err');return false;}
-    S.depenses.unshift({id:uid(),date:new Date().toISOString(),description:desc,category:document.getElementById('fx-cat').value,amount:amount});save();renderFinance();if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());notif(financeText('savedExpense'),'ok');return true;
+    var expense={id:uid(),date:new Date().toISOString(),description:desc,category:document.getElementById('fx-cat').value,amount:amount};
+    S.depenses.unshift(expense);save();renderFinance();if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());sendOwnerPush('expense','expense:'+expense.id,{amount:amount});notif(financeText('savedExpense'),'ok');return true;
   });
 }
 
@@ -3645,7 +3950,8 @@ function openPayrollForm(){
   openFinanceModal(financeText('paySalaryTitle'),'<div class="fg"><label class="flbl">'+financeText('employee')+' *</label><input class="finp" id="py-emp" autocomplete="off"></div><div class="fg"><label class="flbl">'+financeText('salaryAmount')+' *</label><input class="finp" id="py-amount" type="number" min="0" placeholder="0"></div>',function(){
     var employeeName=document.getElementById('py-emp').value.trim(),amount=Number(document.getElementById('py-amount').value);
     if(!employeeName||!amount){notif(financeText('requiredEmployee'),'err');return false;}
-    S.payroll.unshift({id:uid(),date:new Date().toISOString(),employeeName:employeeName,amount:amount});save();renderFinance();if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());notif(financeText('savedSalary'),'ok');return true;
+    var payrollEntry={id:uid(),date:new Date().toISOString(),employeeName:employeeName,amount:amount};
+    S.payroll.unshift(payrollEntry);save();renderFinance();if(isPremium())pushBizDataToSupabase(getCurrentUserEmail());sendOwnerPush('payroll','payroll:'+payrollEntry.id,{amount:amount});notif(financeText('savedSalary'),'ok');return true;
   });
 }
 
@@ -4085,7 +4391,7 @@ function renderTickets(){
 }
 
 function renderMonPlan(){
-  var el = document.getElementById('monplanBody'); if(!el) return;
+  var el = document.getElementById('monplan-body'); if(!el) return;
   var plan = S.settings.plan||'trial';
   var trialStart = new Date(S.settings.trialStart||Date.now());
   var trialDays = TRIAL_DAYS;
@@ -4093,25 +4399,24 @@ function renderMonPlan(){
   var remaining = Math.max(0, trialDays - elapsed);
   var isPrem = plan==='premium';
   var premDate = S.settings.premiumDate ? new Date(S.settings.premiumDate).toLocaleDateString('fr-FR') : '—';
-  var pm = S.settings.priceMensuel||10;
-  var pa = S.settings.priceAnnuel||100;
+  var selectedPlan = S.selPlanId||'mensuel';
   el.innerHTML = '<div style="max-width:480px;margin:0 auto;">'
     + '<div class="kpi '+(isPrem?'bl':'or')+'" style="margin-bottom:16px;padding:20px;">'
     + '<div style="font-size:28px;margin-bottom:6px;">'+(isPrem?'⭐ Premium':'⏳ Essai gratuit')+'</div>'
     + '<div style="font-size:15px;font-weight:700;">'+(isPrem?'Actif depuis '+premDate:remaining+' jour(s) restant(s) sur '+trialDays)+'</div>'
     + '</div>'
-    + (isPrem ? ''
-      : '<div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--r);padding:20px;margin-bottom:16px;">'
-        + '<h3 style="margin-bottom:12px;">Passer Premium</h3>'
-        + '<div style="display:flex;gap:10px;flex-wrap:wrap;">'
-        + '<div class="plan-card sel" onclick="selPlanLocal(this,\'mensuel\')">'
-        + '<div class="plan-title">Mensuel</div><div class="plan-price">'+pm+' HTG</div><div class="plan-per">/ mois</div></div>'
-        + '<div class="plan-card" onclick="selPlanLocal(this,\'annuel\')">'
-        + '<div class="plan-title">Annuel</div><div class="plan-price">'+pa+' HTG</div>'
-        + '<div class="plan-per">/ an · économisez '+(pm*12-pa)+' HTG</div></div>'
-        + '</div>'
-        + '<button class="btn-g" style="margin-top:14px;width:100%" onclick="landingDoPremium()">⭐ Activer Premium</button>'
-        + '</div>')
+    + '<div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--r);padding:20px;margin-bottom:16px;">'
+      + '<h3 style="margin-bottom:12px;">'+(isPrem?'Renouveler Premium':'Passer Premium')+'</h3>'
+      + '<div style="display:flex;gap:10px;flex-wrap:wrap;">'
+      + '<div class="plan-card '+(selectedPlan==='mensuel'?'sel':'')+'" onclick="selPlanLocal(this,\'mensuel\')">'
+      + '<div class="plan-title">Mensuel</div><div class="plan-price">20 USD</div><div class="plan-per">/ mois</div></div>'
+      + '<div class="plan-card '+(selectedPlan==='annuel'?'sel':'')+'" onclick="selPlanLocal(this,\'annuel\')">'
+      + '<div class="plan-title">Annuel</div><div class="plan-price">100 USD</div>'
+      + '<div class="plan-per">/ an</div></div>'
+      + '</div>'
+      + '<button class="btn-g" style="margin-top:14px;width:100%" onclick="do4Poch()">💳 '+(isPrem?'Renouveler':'Peye')+' ak 4Poch</button>'
+      + '<div style="font-size:12px;color:var(--text3);margin-top:9px;">Peman an verifye sou 4Poch anvan Premium aktive.</div>'
+      + '</div>'
     + '</div>';
 }
 
@@ -4158,6 +4463,7 @@ function selPlanLocal(el, plan){
   document.querySelectorAll('.plan-card').forEach(function(c){ c.classList.remove('sel'); });
   el.classList.add('sel');
   S.selectedPlan = plan;
+  S.selPlanId = plan;
 }
 
 
@@ -4330,6 +4636,18 @@ function checkStockAfterSale(){
   // Notif navigatè pou atik ki fenk vin vid
   if(epuise.length || bas.length){
     checkLowStockNotif();
+  }
+  var recentSale=(S.sales||[])[0];
+  if(recentSale){
+    recentSale.items.forEach(function(item){
+      var product=S.products.find(function(p){return p.id===item.id;});
+      if(product&&product.stock!==999&&product.stock<=(product.lowStock||5)){
+        sendOwnerPush('low_stock','low-stock:'+recentSale.id+':'+product.id,{
+          productName:product.name,
+          stock:product.stock
+        });
+      }
+    });
   }
 }
 

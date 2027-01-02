@@ -4,6 +4,7 @@
 
 const https = require('https');
 const { URL } = require('url');
+const pushNotifications = require('./push-notifications');
 
 var SUPA_URL = process.env.SUPABASE_URL || 'https://mnpgapvltdrpztnjmeie.supabase.co';
 var SUPA_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY || '';
@@ -47,7 +48,7 @@ async function supabaseRequest(path, method, body){
 // Jwenn email itilizatè pa orderId
 async function getUserByOrderId(orderId){
   var result = await supabaseRequest(
-    '/rest/v1/konektem_payments?order_id=eq.' + encodeURIComponent(orderId) + '&select=user_email,plan',
+    '/rest/v1/konektem_payments?order_id=eq.' + encodeURIComponent(orderId) + '&select=user_email,plan,amount',
     'GET', null
   );
   if(Array.isArray(result) && result.length > 0) return result[0];
@@ -138,6 +139,13 @@ exports.handler = async function(event){
         });
 
         console.log('[webhook] Premium aktivé pou:', userInfo.user_email);
+        await pushNotifications.notifyPlatformAdmins('platform-payment:'+orderId,'platform_payment',{
+          paymentId:orderId,
+          amount:userInfo.amount||amount,
+          currency:'HTG',
+          email:userInfo.user_email,
+          plan:userInfo.plan||'mensuel'
+        }).catch(function(error){console.warn('[MonCash webhook] Platform subscription push failed:',error.message);});
       }
 
       return {

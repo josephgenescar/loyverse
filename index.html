@@ -325,7 +325,7 @@
     <div class="pm-payment-note" style="background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.2);border-radius:8px;padding:10px;font-size:12px;color:rgba(255,255,255,.6);text-align:center;margin-bottom:13px">
       Peman sekirize atravè <strong style="color:#a78bfa">4Poch Gateway</strong>
     </div>
-    <button class="pm-btn" id="pm-btn" onclick="landingDoPremium()">4POCH · Peye ak 4Poch / MonCash / USDT</button>
+    <button class="pm-btn" id="pm-btn" onclick="landingDoPremium()">Peye ak 4Poch</button>
   </div>
 </div>
 
@@ -480,6 +480,21 @@ function applyLandingExtendedLanguage(lang){
   var ctaButtons = document.querySelectorAll('.btn-hero.green, .btn-hero.outline, .btn-primary, .btn-ghost');
   if(lang === 'en'){ ctaButtons.forEach(function(el){ if(el.textContent.indexOf('Essai') > -1 || el.textContent.indexOf('gratuit') > -1 || el.textContent.indexOf('Se connecter') > -1 || el.textContent.indexOf('Démarrer') > -1 || el.textContent.indexOf('Créer') > -1 || el.textContent.indexOf('Compte') > -1) { el.textContent = el.classList.contains('outline') ? 'Sign in' : 'Free trial'; } }); }
   if(lang === 'es'){ ctaButtons.forEach(function(el){ if(el.textContent.indexOf('Essai') > -1 || el.textContent.indexOf('gratuit') > -1 || el.textContent.indexOf('Se connecter') > -1 || el.textContent.indexOf('Démarrer') > -1 || el.textContent.indexOf('Create') > -1 || el.textContent.indexOf('Sign') > -1) { el.textContent = el.classList.contains('outline') ? 'Iniciar sesión' : 'Prueba gratuita'; } }); }
+}
+function notifyPlatformSignup(accessToken,userId,email){
+  var headers={'Content-Type':'application/json'};
+  if(accessToken)headers.Authorization='Bearer '+accessToken;
+  return fetch('/.netlify/functions/push-notifications?action=platform-signup',{
+    method:'POST',
+    headers:headers,
+    body:JSON.stringify({userId:userId,email:email})
+  }).then(function(response){
+    if(!response.ok) return response.text().then(function(text){
+      console.warn('[Push] Platform signup alert was not delivered:',text);
+    });
+  }).catch(function(error){
+    console.warn('[Push] Platform signup alert failed:',error.message);
+  });
 }
 var LANDING_TRANSLATIONS = {
   fr:{
@@ -646,12 +661,10 @@ function applyLandingModalCopy(lang){
   var premiumSub=document.querySelector('#screen-premium .pm-sub');
   var saving=document.querySelector('#screen-premium .pm-plan-save');
   var paymentNote=document.querySelector('#screen-premium .pm-payment-note');
-  var paypal=document.getElementById('landing-paypal-btn');
   if(premiumTitle)premiumTitle.textContent=copy.premiumTitle;
   if(premiumSub)premiumSub.textContent=copy.premiumSub;
   if(saving)saving.textContent=copy.premiumSaving;
-  if(paymentNote)paymentNote.innerHTML=copy.premiumPayment+' <strong style="color:#fbbf24">MonCash</strong> '+copy.paymentJoin+' <strong style="color:#60a5fa">PayPal</strong>';
-  if(paypal)paypal.textContent=copy.paypalButton;
+  if(paymentNote)paymentNote.innerHTML='Peman sekirize atravè <strong style="color:#a78bfa">4Poch Gateway</strong>';
   setMany('#screen-preview .preview-item-title',copy.previewTitles);
   setMany('#screen-preview .preview-item-desc',copy.previewDescs);
   setMany('#screen-contact .cc-badge', [copy.contactBadge]);
@@ -1110,13 +1123,24 @@ function signupErrorMessage(err){
 }
 function redirectToAppWithSession(session){
   if(!session||!session.access_token){window.location.replace('app.html');return;}
+  var accountEmail=(session.user&&(session.user.email||(session.user.user_metadata&&session.user.user_metadata.email)))||'';
   try{
     window.localStorage.setItem('konektem_auth', JSON.stringify({
       access_token: session.access_token,
       refresh_token: session.refresh_token || '',
-      email: (session.user && (session.user.email || (session.user.user_metadata && session.user.user_metadata.email))) || ''
+      email: accountEmail
     }));
   }catch(e){}
+  var pendingCheckout='';
+  try{
+    pendingCheckout=window.sessionStorage.getItem('konektem_pending_checkout')||'';
+    if(pendingCheckout) window.sessionStorage.removeItem('konektem_pending_checkout');
+  }catch(e){}
+  if(pendingCheckout){
+    try{window.localStorage.setItem('konektem_pending_checkout',pendingCheckout);}catch(e){}
+    window.location.replace('app.html');
+    return;
+  }
   window.location.replace('app.html');
 }
 function doSignup(){
@@ -1133,8 +1157,18 @@ function doSignup(){
     .then(function(r){return r.json().then(function(data){if(!r.ok)throw new Error(data.msg||data.error_description||'Impossible de créer le compte.');return data;});})
     .then(function(data){
       var token=data.access_token;
+      if(data.user&&data.user.id){
+        notifyPlatformSignup(token||'',data.user.id,data.user.email||email).then(function(){
+          if(token)redirectToAppWithSession(data);
+          else{
+            if(btn){btn.disabled=false;btn.textContent='Créer mon compte gratuit →';}
+            showAuthErr('signup','Compte créé. Vérifiez votre email pour confirmer votre inscription, puis connectez-vous.');
+          }
+        });
+        return;
+      }
       if(token){
-        redirectToAppWithSession(data);
+        notifyPlatformSignup(token,'',email).then(function(){redirectToAppWithSession(data);});
         return;
       }
       if(btn){btn.disabled=false;btn.textContent='Créer mon compte gratuit →';}
@@ -1269,7 +1303,7 @@ function updateLandingPriceDisplay(){
   var btn = document.getElementById('pm-btn');
   if(btn){
     var prix = landingSelPlan === 'annuel' ? LANDING_PRIX_ANN : LANDING_PRIX_MENS;
-    btn.textContent = copy.activate.replace('{price}',fmtP(prix)).replace('{unit}',landingSelPlan==='annuel'?copy.year:copy.month);
+    btn.textContent = 'Peye '+fmtP(prix)+' '+(landingSelPlan==='annuel'?copy.year:copy.month)+' ak 4Poch';
   }
 }
 
@@ -1282,7 +1316,7 @@ function selPlan(el, planKey) {
   var copy=LANDING_PAYMENT_COPY[language]||LANDING_PAYMENT_COPY.fr;
   var fmtP = function(n){ return n.toLocaleString(language==='en'?'en-US':'fr-HT'); };
   var unit=planKey==='annuel'?copy.year:copy.month;
-  document.getElementById('pm-btn').textContent = copy.activate.replace('{price}',fmtP(landingSelPrix)).replace('{unit}',unit);
+  document.getElementById('pm-btn').textContent = 'Peye '+fmtP(landingSelPrix)+' '+unit+' ak 4Poch';
 }
 
 function landingDoPayPal(){
@@ -1333,18 +1367,102 @@ function landingDoPremium(){
     userEmail = payload && (payload.email || (payload.user_metadata && payload.user_metadata.email)) || '';
   }catch(e){}
 
+  if(!userEmail){
+    try{
+      var saved=JSON.parse(window.localStorage.getItem('konektem_auth')||'{}');
+      var savedToken=saved.access_token||'';
+      var savedParts=savedToken.split('.');
+      if(savedParts.length===3){
+        var savedPayload=JSON.parse(atob(savedParts[1].replace(/-/g,'+').replace(/_/g,'/')));
+        if(!savedPayload.exp||savedPayload.exp*1000>Date.now()){
+          userEmail=saved.email||savedPayload.email||(savedPayload.user_metadata&&savedPayload.user_metadata.email)||'';
+        }
+      }
+    }catch(e){}
+  }
+
   if(!userEmail || userEmail.indexOf('@') === -1){
-    window.alert('Veuillez vous connecter à votre compte avant de payer avec 4Poch.');
+    try{window.sessionStorage.setItem('konektem_pending_checkout',landingSelPlan||'mensuel');}catch(e){}
     showScreen('signin');
     return;
   }
 
+  startLanding4PochCheckout(userEmail,landingSelPlan||'mensuel');
+}
+
+function startLanding4PochCheckout(userEmail,plan){
+  if(!userEmail || userEmail.indexOf('@')===-1){
+    window.alert('Konekte oswa kreye kont ou anvan ou peye ak 4Poch.');
+    showScreen('signin');
+    return;
+  }
+  var authSession={};
+  try{
+    authSession=JSON.parse(window.localStorage.getItem('konektem_auth')||'{}');
+    var hashParams=new URLSearchParams(window.location.hash.replace(/^#/,''));
+    authSession.access_token=hashParams.get('access_token')||authSession.access_token||'';
+    authSession.refresh_token=hashParams.get('refresh_token')||authSession.refresh_token||'';
+  }catch(error){}
+  if(!authSession.access_token){
+    window.alert('Konekte ankò anvan ou kontinye ak peman an.');
+    showScreen('signin');
+    return;
+  }
   var btn = document.getElementById('pm-btn');
+  var previousText=btn?btn.textContent:'';
   if(btn){ btn.disabled = true; btn.textContent = '⏳ Koneksyon 4Poch...'; }
-  fetch('/.netlify/functions/4poch-payment', {
-    method: 'POST',
-    headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({email: userEmail, plan: landingSelPlan, site: 'Konektem'})
+  function saveSession(){
+    window.localStorage.setItem('konektem_auth',JSON.stringify({
+      access_token:authSession.access_token,
+      refresh_token:authSession.refresh_token||'',
+      email:userEmail
+    }));
+  }
+  function decodeAccessToken(token){
+    var parts=String(token).split('.');
+    if(parts.length!==3) return null;
+    var encoded=parts[1].replace(/-/g,'+').replace(/_/g,'/');
+    while(encoded.length%4) encoded+='=';
+    return JSON.parse(atob(encoded));
+  }
+  function getValidAccessToken(){
+    var payload=decodeAccessToken(authSession.access_token);
+    if(payload&&payload.exp*1000>Date.now()+60000) return Promise.resolve(authSession.access_token);
+    if(!authSession.refresh_token) return Promise.reject(new Error('Sesyon an ekspire. Konekte ankò.'));
+    return fetch(SUPA_URL+'/auth/v1/token?grant_type=refresh_token',{
+      method:'POST',
+      headers:{'apikey':SUPA_KEY,'Content-Type':'application/json'},
+      body:JSON.stringify({refresh_token:authSession.refresh_token})
+    }).then(function(response){return response.json().then(function(data){
+      if(!response.ok||!data.access_token) throw new Error('Sesyon an ekspire. Konekte ankò.');
+      authSession.access_token=data.access_token;
+      authSession.refresh_token=data.refresh_token||authSession.refresh_token;
+      saveSession();
+      return authSession.access_token;
+    });});
+  }
+  saveSession();
+  getValidAccessToken().then(function(token){
+    var payload=decodeAccessToken(token);
+    if(!payload||!payload.sub) throw new Error('Sesyon Konektem la pa valab. Konekte ankò.');
+    var membershipUrl=SUPA_URL+'/rest/v1/team_members?select=business_id&user_id=eq.'
+      +encodeURIComponent(payload.sub)+'&role=eq.owner&active=eq.true&order=created_at.asc';
+    return fetch(membershipUrl,{headers:{'apikey':SUPA_KEY,'Authorization':'Bearer '+token}})
+      .then(function(response){return response.json().then(function(rows){
+        if(!response.ok||!Array.isArray(rows)) throw new Error('Nou pa kapab verifye boutik kont ou a.');
+        if(!rows.length){
+          window.localStorage.setItem('konektem_pending_checkout',plan);
+          window.location.href='app.html';
+          throw new Error('M ap mennen ou nan app la pou fini kreye boutik ou anvan peman an.');
+        }
+        var currentBiz=window.localStorage.getItem('konektem_current_biz')||'';
+        var business=rows.find(function(row){return row.business_id===currentBiz;})||rows[0];
+        return fetch('/.netlify/functions/4poch-payment',{
+          method:'POST',
+          headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+          body:JSON.stringify({plan:plan,businessId:business.business_id})
+        });
+      });});
   }).then(function(r){
     return r.text().then(function(text){
       var data = null;
@@ -1356,8 +1474,8 @@ function landingDoPremium(){
     if(data.success && data.redirectUrl){ window.location.href = data.redirectUrl; return; }
     throw new Error(data.error || '4Poch pa disponib.');
   }).catch(function(error){
-    if(btn){ btn.disabled = false; btn.textContent = '4POCH · Peye ak 4Poch / MonCash / USDT'; }
-    window.alert(error.message || '4Poch pa disponib.');
+    if(btn){ btn.disabled = false; btn.textContent = previousText||'Peye ak 4Poch'; }
+    if(error.message.indexOf('M ap mennen ou')!==0) window.alert(error.message || '4Poch pa disponib.');
   });
 }
 </script>
