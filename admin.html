@@ -969,10 +969,15 @@ function sendPushCampaign(){
   }).then(function(data){
     var targeted=Number(data.targeted)||0;
     var sent=Number(data.sent)||0;
+    var deliveryFailures=data.deliveryFailures||{};
+    var failureSummary=Object.keys(deliveryFailures).map(function(code){
+      return code+' × '+deliveryFailures[code];
+    }).join(', ');
     var status=sent
       ?sent+' notification(s) acceptée(s) par les services Push sur '+targeted+' appareil(s) ciblé(s).'
       :targeted
-        ?targeted+' appareil(s) ciblé(s), mais aucun envoi n’a été accepté. Vérifiez la permission et la validité des abonnements Push.'
+        ?targeted+' appareil(s) ciblé(s), mais aucun envoi n’a été accepté.'
+          +(failureSummary?' Codes de refus Push: '+failureSummary+'.':' Vérifiez la permission et les abonnements Push.')
         :'Aucun appareil abonné trouvé pour cette sélection.';
     if(result)result.textContent=status;
     showToast(status,sent?'success':'error');

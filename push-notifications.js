@@ -146,7 +146,7 @@ function makePayload(type, details, storeName, actorName){
   });
 }
 
-async function deliverToSubscriptions(rows, payload){
+async function deliverToSubscriptions(rows, payload, deliveryFailures){
   if(!Array.isArray(rows) || !rows.length) return 0;
   var sent = 0;
   await Promise.all(rows.map(async function(row){
@@ -158,6 +158,11 @@ async function deliverToSubscriptions(rows, payload){
       await webpush.sendNotification(subscription, payload, {TTL: 60 * 60});
       sent++;
     }catch(error){
+      if(deliveryFailures){
+        var statusCode = Number(error.statusCode);
+        var failureCode = Number.isInteger(statusCode) && statusCode > 0 ? String(statusCode) : 'unknown';
+        deliveryFailures[failureCode] = (deliveryFailures[failureCode] || 0) + 1;
+      }
       if(error.statusCode === 404 || error.statusCode === 410){
         var table = row.subscription_table || 'push_subscriptions';
         await restRequest(table+'?id=eq.' + encodeURIComponent(row.id), 'DELETE').catch(function(){});
@@ -393,9 +398,15 @@ exports.handler = async function(event){
         url:body.audience&&body.audience.type==='admins'?'/admin.html':'/app.html',
         tag:'konektem-broadcast-'+broadcastId
       });
-      var delivered = await deliverToSubscriptions(targets,payload);
+      var deliveryFailures = {};
+      var delivered = await deliverToSubscriptions(targets,payload,deliveryFailures);
       if(delivered) await markSent('platform-broadcast:'+broadcastId,PLATFORM_BUSINESS_ID,'platform_broadcast');
-      return response(200,{success:true,targeted:targets.length,sent:delivered});
+      return response(200,{
+        success:true,
+        targeted:targets.length,
+        sent:delivered,
+        deliveryFailures:deliveryFailures
+      });
     }
 
     if(action === 'platform-signup' && event.httpMethod === 'POST'){

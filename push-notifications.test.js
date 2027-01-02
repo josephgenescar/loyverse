@@ -16,6 +16,7 @@ process.env.ADMIN_SESSION_SECRET = 'admin-session-test-secret';
 var membershipRole = 'manager';
 var ownerSubscriptionsQueried = false;
 var platformSubscriptionBody = null;
+var platformSubscriptions = [];
 var businessSubscriptionBody = null;
 var broadcastRoleQueried = '';
 var originalFetch = global.fetch;
@@ -46,7 +47,7 @@ global.fetch = async function(input, options){
     }else if(method==='POST')businessSubscriptionBody=JSON.parse(options.body);
   }else if(url.pathname.endsWith('/rest/v1/platform_push_subscriptions')){
     if(method==='POST')platformSubscriptionBody=JSON.parse(options.body);
-    else data=[];
+    else data=platformSubscriptions;
   }else if(url.pathname.endsWith('/rest/v1/konektem_businesses')){
     data = [{bizname:'Boutique Test'}];
   }else if(url.pathname.endsWith('/rest/v1/push_notification_events')){
@@ -170,4 +171,38 @@ test('active team members can subscribe and admins can target a role',async func
   assert.equal(campaign.statusCode,200);
   assert.equal(broadcastRoleQueried,'eq.cashier');
   assert.equal(JSON.parse(campaign.body).targeted,0);
+});
+
+test('reports push service failures for subscribed devices without exposing endpoints',async function(){
+  platformSubscriptions=[{
+    id:'platform-sub-1',
+    endpoint:'https://push.test/platform',
+    p256dh:'test-public-key',
+    auth:'test-auth-key'
+  }];
+  try{
+    var login=await adminAuth.handler({
+      httpMethod:'POST',
+      body:JSON.stringify({username:'platform-admin',password:'admin-test-password'})
+    });
+    var token=JSON.parse(login.body).token;
+    var response=await pushNotifications.handler({
+      httpMethod:'POST',
+      headers:{authorization:'Bearer '+token},
+      queryStringParameters:{action:'platform-broadcast'},
+      body:JSON.stringify({
+        title:'Info',
+        message:'Push test',
+        eventId:'campaign-delivery-failure-test',
+        audience:{type:'admins'}
+      })
+    });
+    var result=JSON.parse(response.body);
+    assert.equal(result.targeted,1);
+    assert.equal(result.sent,0);
+    assert.deepEqual(result.deliveryFailures,{unknown:1});
+    assert.equal(JSON.stringify(result).includes('push.test'),false);
+  }finally{
+    platformSubscriptions=[];
+  }
 });
