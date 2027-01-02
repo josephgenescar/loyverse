@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const webpush = require('web-push');
 const adminAuth = require('./netlify/functions/admin-auth');
 
@@ -48,6 +49,19 @@ function requirePushConfig(){
     throw new Error('VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY ak VAPID_SUBJECT dwe konfigire.');
   }
   if(!SUPABASE_KEY) throw new Error('SUPABASE_SERVICE_KEY manke.');
+  if(!/^[A-Za-z0-9_-]+$/.test(publicKey)||!/^[A-Za-z0-9_-]+$/.test(privateKey)){
+    throw new Error('Kle VAPID yo pa nan fòma valab.');
+  }
+  var publicBytes=Buffer.from(publicKey,'base64url');
+  var privateBytes=Buffer.from(privateKey,'base64url');
+  if(publicBytes.length!==65||privateBytes.length!==32){
+    throw new Error('Kle VAPID yo pa nan fòma valab.');
+  }
+  var curve=crypto.createECDH('prime256v1');
+  curve.setPrivateKey(privateBytes);
+  if(!curve.getPublicKey().equals(publicBytes)){
+    throw new Error('VAPID_PUBLIC_KEY ak VAPID_PRIVATE_KEY pa soti nan menm pè a.');
+  }
   webpush.setVapidDetails(process.env.VAPID_SUBJECT, publicKey, privateKey);
 }
 

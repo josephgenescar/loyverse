@@ -3533,6 +3533,20 @@ function pushApplicationKey(value){
   return output;
 }
 
+function pushSubscriptionMatchesKey(subscription, publicKey){
+  var expected=pushApplicationKey(publicKey);
+  var applicationServerKey=subscription.options&&subscription.options.applicationServerKey;
+  if(applicationServerKey){
+    var actual=new Uint8Array(applicationServerKey);
+    return actual.length===expected.length&&actual.every(function(byte,index){return byte===expected[index];});
+  }
+  try{return localStorage.getItem('konektem_push_application_key')===publicKey;}catch(error){return false;}
+}
+
+function rememberPushApplicationKey(publicKey){
+  try{localStorage.setItem('konektem_push_application_key',publicKey);}catch(error){}
+}
+
 function updatePushNotificationUI(enabled, message){
   var button=document.getElementById('push-notification-btn');
   var status=document.getElementById('push-notification-status');
@@ -3650,6 +3664,14 @@ async function requestNotifPermission(){
     var registration=await navigator.serviceWorker.ready;
     var existing=await registration.pushManager.getSubscription();
     var config=await pushApiRequest('config','GET');
+    if(existing&&!pushSubscriptionMatchesKey(existing,config.publicKey)){
+      await pushApiRequest('unsubscribe','POST',{businessId:CURRENT_BIZ_ID,endpoint:existing.endpoint});
+      if(config.platformAdmin){
+        await pushApiRequest('unsubscribe','POST',{businessId:'__platform__',endpoint:existing.endpoint});
+      }
+      await existing.unsubscribe();
+      existing=null;
+    }
     if(existing){
       var currentStatus=await pushApiRequest('subscription-status','POST',{
         businessId:CURRENT_BIZ_ID,endpoint:existing.endpoint
@@ -3663,6 +3685,7 @@ async function requestNotifPermission(){
             businessId:'__platform__',subscription:existing.toJSON()
           });
         }
+        rememberPushApplicationKey(config.publicKey);
         try{localStorage.setItem('konektem_push_prompt_'+AUTH_USER_ID,String(Date.now()));}catch(error){}
         updatePushNotificationUI(true,CURRENT_MEMBERSHIP.role==='owner'
           ?'Alèt push aktive pou aktivite ekip la sou aparèy sa a.'
@@ -3690,6 +3713,7 @@ async function requestNotifPermission(){
         businessId:'__platform__',subscription:subscriptionData
       });
     }
+    rememberPushApplicationKey(config.publicKey);
     try{localStorage.setItem('konektem_push_prompt_'+AUTH_USER_ID,String(Date.now()));}catch(error){}
     updatePushNotificationUI(true,CURRENT_MEMBERSHIP.role==='owner'
       ?'Alèt push aktive pou aktivite ekip la sou aparèy sa a.'
