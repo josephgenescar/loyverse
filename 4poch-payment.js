@@ -49,7 +49,7 @@ async function gatewayRequest(method, path, body){
   });
   if(result.status<200||result.status>=300){
     var reason=result.data.message||result.data.error||'4Poch pa t kapab trete demann lan.';
-    throw new Error(reason);
+    throw new Error('4Poch refize demann lan ('+result.status+'): '+reason);
   }
   return result;
 }

@@ -11,12 +11,15 @@ process.env.SITE_URL='https://konektem.test';
 var membershipRows=[{business_id:'biz-1',user_id:'owner-1',name:'Owner',role:'owner',active:true}];
 var paymentRow=null;
 var gatewayStatus='completed';
+var gatewayCreateStatus=200;
+var gatewayCreateError='';
 var calls=[];
 var originalFetch=global.fetch;
 global.fetch=async function(input,options){
   var url=new URL(input);
   var method=options&&options.method||'GET';
   var body=options&&options.body?JSON.parse(options.body):null;
+  var status=200;
   calls.push({url:url,method:method,body:body,headers:options&&options.headers||{}});
   var data={};
   if(url.pathname==='/auth/v1/user'){
@@ -24,12 +27,13 @@ global.fetch=async function(input,options){
   }else if(url.pathname==='/rest/v1/team_members'){
     data=membershipRows;
   }else if(url.pathname==='/api/gateway/v1/payments'&&method==='POST'){
-    data={data:{
-      payment_id:'provider-123',
-      amount:body.amount,
-      currency:body.currency,
-      checkout_url:'https://4poch.com/gateway/checkout/provider-123'
-    }};
+    status=gatewayCreateStatus;
+    data=gatewayCreateError?{success:false,message:gatewayCreateError}:{data:{
+        payment_id:'provider-123',
+        amount:body.amount,
+        currency:body.currency,
+        checkout_url:'https://4poch.com/gateway/checkout/provider-123'
+      }};
   }else if(url.pathname==='/rest/v1/konektem_payments'&&method==='POST'){
     paymentRow=body;
     data=[];
@@ -51,7 +55,7 @@ global.fetch=async function(input,options){
     data=[paymentRow];
   }
   var raw=JSON.stringify(data);
-  return {status:200,ok:true,text:async function(){return raw;},json:async function(){return data;}};
+  return {status:status,ok:status>=200&&status<300,text:async function(){return raw;},json:async function(){return data;}};
 };
 
 const payment=require('./4poch-payment');
@@ -102,6 +106,21 @@ test('rejects a user who is not an active business owner before charging',async 
   assert.equal(response.statusCode,403);
   assert.equal(calls.some(function(call){return call.url.hostname==='4poch.com';}),false);
   membershipRows=[{business_id:'biz-1',user_id:'owner-1',name:'Owner',role:'owner',active:true}];
+});
+
+test('reports the HTTP status when 4Poch restricts payment creation',async function(){
+  calls=[];
+  gatewayCreateStatus=403;
+  gatewayCreateError='Access restricted.';
+  var response=await payment.handler(event({
+    plan:'mensuel',
+    businessId:'biz-1'
+  },'owner-token'));
+  var result=JSON.parse(response.body);
+  assert.equal(response.statusCode,500);
+  assert.equal(result.error,'4Poch refize demann lan (403): Access restricted.');
+  gatewayCreateStatus=200;
+  gatewayCreateError='';
 });
 
 test('verifies provider status and stored price before confirming Premium',async function(){
