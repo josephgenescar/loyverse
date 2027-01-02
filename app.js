@@ -1663,14 +1663,7 @@ function showLockedWall(){
 
   var ownerHint = document.createElement('div');
   ownerHint.style.cssText = 'font-size:11px;color:rgba(255,255,255,.45);line-height:1.5;margin-top:4px;';
-  ownerHint.textContent = 'Se pwopriyetè boutik la ki dwe fè peman an. Si kont lan te bloke pa erè, kontakte sipò.';
-
-  var supportLink = document.createElement('a');
-  supportLink.href = 'https://wa.me/'+WHATSAPP_NUM+'?text=Mwen bezwen asistans pou abònman Konektem mwen';
-  supportLink.target = '_blank';
-  supportLink.rel = 'noopener noreferrer';
-  supportLink.style.cssText = 'display:inline-block;margin-top:10px;color:#86efac;font-size:12px;text-decoration:underline;';
-  supportLink.textContent = 'Kontakte sipò sou WhatsApp';
+  ownerHint.textContent = 'Se pwopriyetè boutik la sèlman ki ka renouvle abònman an.';
 
   inner.appendChild(ico);
   inner.appendChild(title);
@@ -1679,7 +1672,6 @@ function showLockedWall(){
   inner.appendChild(payButton);
   inner.appendChild(paymentStatus);
   inner.appendChild(ownerHint);
-  inner.appendChild(supportLink);
   wall.appendChild(inner);
   document.body.appendChild(wall);
 }
