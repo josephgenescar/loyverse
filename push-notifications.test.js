@@ -128,6 +128,23 @@ test('only a valid platform admin session can register platform push', async fun
   assert.equal(rejected.statusCode,401);
 });
 
+test('rejects VAPID keys that do not belong to the same pair',async function(){
+  var validPrivateKey=process.env.VAPID_PRIVATE_KEY;
+  process.env.VAPID_PRIVATE_KEY=webpush.generateVAPIDKeys().privateKey;
+  try{
+    var response=await pushNotifications.handler({
+      httpMethod:'POST',
+      headers:{},
+      queryStringParameters:{action:'platform-broadcast'},
+      body:'{}'
+    });
+    assert.equal(response.statusCode,500);
+    assert.equal(JSON.parse(response.body).error,'VAPID_PUBLIC_KEY ak VAPID_PRIVATE_KEY pa soti nan menm pè a.');
+  }finally{
+    process.env.VAPID_PRIVATE_KEY=validPrivateKey;
+  }
+});
+
 test('signup without a returned auth session is verified against a recent Supabase user',async function(){
   var response=await pushNotifications.handler({
     httpMethod:'POST',

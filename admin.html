@@ -865,6 +865,16 @@ function adminPushApplicationKey(value){
   return output;
 }
 
+function adminPushSubscriptionMatchesKey(subscription, publicKey){
+  var expected=adminPushApplicationKey(publicKey);
+  var applicationServerKey=subscription.options&&subscription.options.applicationServerKey;
+  if(applicationServerKey){
+    var actual=new Uint8Array(applicationServerKey);
+    return actual.length===expected.length&&actual.every(function(byte,index){return byte===expected[index];});
+  }
+  try{return localStorage.getItem('konektem_push_application_key')===publicKey;}catch(error){return false;}
+}
+
 function setAdminPushButton(enabled){
   var button=document.getElementById('notify-btn');
   adminPushEnabled=enabled;
@@ -902,7 +912,15 @@ async function enableAdminNotifications(){
     if(permission!=='granted')throw new Error('Autorisez les notifications dans votre navigateur.');
     var registration=await navigator.serviceWorker.register('/sw.js');
     await navigator.serviceWorker.ready;
+    var configResponse=await fetch('/.netlify/functions/push-notifications?action=config');
+    var config=await configResponse.json();
+    if(!configResponse.ok)throw new Error(config.error||'Configuration push indisponible.');
     var existing=await registration.pushManager.getSubscription();
+    if(existing&&!adminPushSubscriptionMatchesKey(existing,config.publicKey)){
+      await adminPushRequest('platform-unsubscribe',{endpoint:existing.endpoint});
+      await existing.unsubscribe();
+      existing=null;
+    }
     if(existing){
       var currentStatus=await adminPushRequest('platform-status',{endpoint:existing.endpoint});
       if(currentStatus.subscribed){
@@ -914,15 +932,13 @@ async function enableAdminNotifications(){
     }
     var subscription=existing;
     if(!subscription){
-      var configResponse=await fetch('/.netlify/functions/push-notifications?action=config');
-      var config=await configResponse.json();
-      if(!configResponse.ok)throw new Error(config.error||'Configuration push indisponible.');
       subscription=await registration.pushManager.subscribe({
         userVisibleOnly:true,
         applicationServerKey:adminPushApplicationKey(config.publicKey)
       });
     }
     await adminPushRequest('platform-subscribe',{subscription:subscription.toJSON()});
+    try{localStorage.setItem('konektem_push_application_key',config.publicKey);}catch(error){}
     setAdminPushButton(true);
     showToast('Alertes push plateforme activées.','success');
   }catch(error){
@@ -973,11 +989,16 @@ function sendPushCampaign(){
     var failureSummary=Object.keys(deliveryFailures).map(function(code){
       return code+' × '+deliveryFailures[code];
     }).join(', ');
+    var failureHint=deliveryFailures['401']||deliveryFailures['403']
+      ?' Verifye pè kle VAPID la, epi reaktive notifikasyon yo sou aparèy la pou renouvle ansyen abònman an.'
+      :deliveryFailures['404']||deliveryFailures['410']
+        ?' Abònman an ekspire; reaktive notifikasyon yo sou aparèy la.'
+        :' Verifye log fonksyon Netlify la.';
     var status=sent
       ?sent+' notification(s) acceptée(s) par les services Push sur '+targeted+' appareil(s) ciblé(s).'
       :targeted
         ?targeted+' appareil(s) ciblé(s), mais aucun envoi n’a été accepté.'
-          +(failureSummary?' Codes de refus Push: '+failureSummary+'.':' Vérifiez la permission et les abonnements Push.')
+          +(failureSummary?' Codes de refus Push: '+failureSummary+'.'+failureHint:' Vérifiez la permission et les abonnements Push.')
         :'Aucun appareil abonné trouvé pour cette sélection.';
     if(result)result.textContent=status;
     showToast(status,sent?'success':'error');
